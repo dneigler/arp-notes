@@ -10,14 +10,14 @@ table, no connection of its own. You supply ports; it never reaches past them.
 
 ## 1 · Install
 
-Pin one tag for everything (`v0.1.1` below; use the tag your team pins). No registry in v0.1.
+Pin one tag for everything (`v0.2.0` below; use the tag your team pins). No registry in v0.1.
 
 ```bash
-uv add "arp-notes-core @ git+https://github.com/dneigler/arp-notes@v0.1.1#subdirectory=packages/core"
-uv add --dev "arp-notes-conformance @ git+https://github.com/dneigler/arp-notes@v0.1.1#subdirectory=packages/conformance"
-uv add --dev "arp-notes @ git+https://github.com/dneigler/arp-notes@v0.1.1#subdirectory=packages/cli"
+uv add "arp-notes-core @ git+https://github.com/dneigler/arp-notes@v0.2.0#subdirectory=packages/core"
+uv add --dev "arp-notes-conformance @ git+https://github.com/dneigler/arp-notes@v0.2.0#subdirectory=packages/conformance"
+uv add --dev "arp-notes @ git+https://github.com/dneigler/arp-notes@v0.2.0#subdirectory=packages/cli"
 # React UI: the tarball attached to that tag's GitHub release (npm cannot install a git subdirectory)
-npm install https://github.com/dneigler/arp-notes/releases/download/v0.1.1/arpinator-notes-ui-0.1.1.tgz
+npm install https://github.com/dneigler/arp-notes/releases/download/v0.2.0/arpinator-notes-ui-0.2.0.tgz
 ```
 
 `@arpinator/notes-ui` wants `react` (18+) and the CodeMirror 6 packages as peers
@@ -37,6 +37,8 @@ It writes, and never overwrites without `--force`: `<package>/arp_notes_host.py`
 `tests/test_arp_notes_conformance.py` (drift test + the kit). `--package`, `--module`,
 `--migrations-dir`, `--tests-dir` override what it detected. After a version bump,
 `arp-notes init --host fastapi --only migrations` copies the new SQL and touches nothing else.
+
+From v0.2.0 a note may carry `note_time` (K§14): hosts copy `sql/003_note_time.sql` into their own migrations (`arp_notes_003_note_time.sql`, or `045_note_time.sql` with `--migration-number 43`).
 
 ## 3 · The HostConfig: one object, every port
 
