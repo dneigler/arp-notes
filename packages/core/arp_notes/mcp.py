@@ -113,6 +113,9 @@ class _CreateNote(_Args):
     kind: str | None = Field(None, description="Kind, e.g. reflection or note (the default).")
     person: str | None = Field(None, description="Presenter or author, free text.")
     note_date: str | None = Field(None, description="YYYY-MM-DD.")
+    note_time: str | None = Field(
+        None, description="Time of day, 24-hour HH:MM (e.g. 16:00). Needs note_date."
+    )
     place: str | None = Field(None, description="Where it happened.")
     source_system: Literal["llm"] | None = Field(
         None, description="Pass 'llm' together with source_doc_id to make the call retry-safe."
@@ -131,6 +134,11 @@ class _UpdateNote(_Args):
     kind: str | None = Field(None, description="New kind.")
     person: str | None = Field(None, description='New person; "" clears it.')
     note_date: str | None = Field(None, description='New date, YYYY-MM-DD; "" clears it.')
+    note_time: str | None = Field(
+        None,
+        description='New time, 24-hour HH:MM; "" clears it. Needs a date; clearing the date '
+        "clears the time too.",
+    )
     place: str | None = Field(None, description='New place; "" clears it.')
 
 
@@ -153,7 +161,7 @@ class _Proposal(_Args):
     )
 
 
-_CLEARABLE = ("person", "note_date", "place")
+_CLEARABLE = ("person", "note_date", "note_time", "place")
 
 
 class _Confirm(ConfirmBody):
@@ -379,7 +387,8 @@ def _create_note(cfg: HostConfig, user_id: str, args: _CreateNote) -> dict[str, 
 
 @_handler(_UpdateNote)
 def _update_note(cfg: HostConfig, user_id: str, args: _UpdateNote) -> dict[str, Any]:
-    # "" (or an explicit null, for a caller that can send one) clears person/note_date/place.
+    # "" (or an explicit null, for a caller that can send one) clears person/note_date/note_time/
+    # place.
     sent = {n: getattr(args, n) for n in args.model_fields_set if n != "note_id"}
     for name in _CLEARABLE:
         if sent.get(name) == "":
@@ -510,9 +519,9 @@ NOTES_TOOLS: list[ToolSpec] = [
         "update_note",
         _update_note,
         _UpdateNote,
-        "Change a note's title, body, kind, person, date or place. Only the fields you send "
-        "change; \"\" clears person, note_date and place. Imported notes (origin 'source') refuse "
-        "title and body edits: edit them in their source instead.",
+        "Change a note's title, body, kind, person, date, time or place. Only the fields you send "
+        'change; "" clears person, note_date, note_time and place. Imported notes (origin '
+        "'source') refuse title and body edits: edit them in their source instead.",
         writes=True,
     ),
     _spec(
@@ -641,7 +650,7 @@ def rest_request(tool: str, args: Mapping[str, Any]) -> RestRequest:
 
     A host calls `api_call(r.method, r.path, params=r.params, json=r.json)`. Query parameters
     left out or None are not sent. Raises KeyError for a tool without a binding. For update_note
-    a "" in person/note_date/place becomes the null that clears the field on REST.
+    a "" in person/note_date/note_time/place becomes the null that clears the field on REST.
     """
     binding = REST_BINDINGS[tool]
     path_names = {name for _, name, _, _ in string.Formatter().parse(binding.path) if name}

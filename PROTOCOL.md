@@ -14,7 +14,7 @@ React packages in this repository are reference implementations.
   wherever the two differ.** References such as `K§3` point at sections of Part 2.
 - **Frozen at `protocol_version: 1` in v0.1.0.** Parts 1 and 2 are ADR Appendix A plus the build
   contract through v1.2 (K§1–K§13); the wire is unchanged since v0.1.0-rc.1 except the additive
-  `NoteLink.lane?` (K§13.3). **Part 3 records how the reference routers behave (C3)**: mounting,
+  `NoteLink.lane?` (K§13.3) and the additive `note_time?` on notes (K§14, v0.2.0). **Part 3 records how the reference routers behave (C3)**: mounting,
   errors, the details the base contract leaves open. A change to anything here needs a contract
   bead first, and a breaking one bumps the protocol major.
 
@@ -203,8 +203,8 @@ GET    /attachments/{blob_id}/content?exp=<unix>&sig=<hex>   PUBLIC             
 | `list_notes` | R | `GET /notes` | `{kind?, origin?, source_system?, q?, date_from?, date_to?, limit?}` |
 | `get_note` | R | `GET /notes/{id}` | `{note_id:int}` → Note (body truncated to 20 k chars with `truncated:true`) |
 | `get_notes_for_entity` | R | `GET /notes/by-entity/…` | `{entity_type, entity_id, limit?}` |
-| `create_note` | W | `POST /notes` | `{title, body_md?, kind?, person?, note_date?, place?, source_system:'llm'?, source_doc_id?}` — text only (D14) |
-| `update_note` | W | `PATCH /notes/{id}` | `{note_id, title?, body_md?, kind?, person?, note_date?, place?}` |
+| `create_note` | W | `POST /notes` | `{title, body_md?, kind?, person?, note_date?, note_time?, place?, source_system:'llm'?, source_doc_id?}` — text only (D14); `note_time` is K§14 |
+| `update_note` | W | `PATCH /notes/{id}` | `{note_id, title?, body_md?, kind?, person?, note_date?, note_time?, place?}` — `""` clears person, note_date, note_time and place |
 | `delete_note` | W | `DELETE /notes/{id}` | `{note_id}` |
 | `notes_sync_manifest` | R | `GET /notes/sync/manifest` | `{source_system, source_workspace, limit?, after?}` |
 | `notes_sync_upsert` | W | `POST /notes/sync/upsert` | NoteUpsert; attachments must already exist as blobs (D14) |
@@ -490,7 +490,7 @@ where noted. Request bodies and parameters that do not parse are FastAPI's own 4
 | 409 | `plan_changed`, `not_tombstoned`, ... | Hygiene (K§6.3) |
 | 413 | `payload_too_large` (+ `limit_bytes`) | Over the policy's `max_attachment_bytes`, or more bytes than the ticket allows |
 | 415 | `unsupported_media_type` | MIME outside the allowlist, or a PUT whose Content-Type is not the ticket's |
-| 422 | `takeaway_needs_link`, `action_needs_link`, `invalid_link_index`, `someday_unsupported`, `invalid_cursor`, `invalid_upload`, `invalid_enrichment_style`, `invalid_issue_key`, `invalid_scope` | See the endpoint |
+| 422 | `takeaway_needs_link`, `action_needs_link`, `invalid_link_index`, `note_time_needs_date`, `someday_unsupported`, `invalid_cursor`, `invalid_upload`, `invalid_enrichment_style`, `invalid_issue_key`, `invalid_scope` | See the endpoint |
 | 503 | `llm_disabled` | `propose?llm=true` when the host has not enabled Layer 2 |
 
 ## R§4 · Parameters
@@ -609,3 +609,31 @@ The signature is `on_event(user_id, event_type, entity, summary)`. `entity` is a
 ## K§13.4 · MergePlan `keep` / `merge` are ids; a host's display objects go in extras
 
 `MergePlan.keep: int` and `merge: list[int]` are ids, as in K§6.3. A host that wants to show or audit the entities puts them in extra fields, which the model allows: `keep_entity: {id, label, ...}` and `merge_entities: [{id, label, ...}]`. Pre-merge snapshots also ride along as extras. Core does not read any of these extras, and a REST or MCP dry run returns them unchanged.
+
+## K§14 · `note_time?`: a note keeps its time (core `arp_notes/sql/003_note_time.sql`, v0.2.0)
+
+A note has an optional wall-clock time beside `note_date`, so a masterclass taken at 16:00 keeps the 16:00. **Additive only**: no existing field, endpoint or error changes, and `protocol_version` stays 1 (additive changes are minor). Clients and servers that do not know the field ignore it (K§2).
+
+`schema.migrations()` returns the file after 002. A host copies it into its own migrations, as it does 001 and 002; it is idempotent.
+
+```sql
+ALTER TABLE notes ADD COLUMN IF NOT EXISTS note_time TEXT
+    CHECK (note_time IS NULL OR note_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$');
+```
+
+```
+Note, NoteSummary, EntityNote        gain  note_time?: 'HH:MM' | null     -- always present on reads, null when unknown
+NoteCreate, NotePatch, NoteUpsert    gain  note_time?: 'HH:MM' | null
+create_note, update_note, notes_sync_upsert (MCP)  gain  note_time?: 'HH:MM'   -- update_note: "" clears, as note_date
+```
+
+`EntityNote` carries it through its `note` (a `NoteSummary`). The JSON Schemas carry the pattern `^([01][0-9]|2[0-3]):[0-5][0-9]$`.
+
+1. **The value** is 24-hour `HH:MM`, `00:00` to `23:59`, two digits each: the time on the wall where the note was taken. No zone, no seconds, never shifted. `16:0`, `4:00 PM`, `24:00`, `16:00:00` and `""` are refused: REST 422 from the model's validator, and over MCP a `ValueError` that names `note_time`. The column's CHECK refuses the same values from any writer that skips the model. (On `update_note` the MCP tool turns `""` into the null that clears the field before it validates, as it does for `note_date`.)
+2. **A time needs a date.** A create with `note_time` and no `note_date` is refused (422 `{"error": "note_time_needs_date"}`), and so is an upsert that names a time for a note with no date, sent or stored. A PATCH that would leave a time on a note without a date is refused with the same body. A PATCH that clears `note_date` and does not name `note_time` clears the time in the same statement; one that clears the date and names a time is refused. Nothing is written by a refused request.
+3. **Editable on both origins**, as `note_date` is: an imported note can be given its time. An explicit null clears it. On an app note the PATCH advances `version` as any PATCH does; the body is untouched.
+4. **A re-sync keeps it.** The upsert writes `note_time = COALESCE(<sent>, note_time)`, the rule `note_date` has: an import that names no time leaves the one the user set.
+5. **Unknown stays unknown.** No reader fills `note_time` from `created_at`, `updated_at` or `source_modified_at`.
+6. **Nothing else moves.** List order and its cursor, `date_from` / `date_to` and the manifest are as they were. The export writes `note_time` after `note_date` (a quoted scalar, `note_time: "16:00"`, because a bare `16:00` is a number in YAML 1.1) and leaves it out when empty.
+
+Conformance: the kit's `core.note_time` group (`format`, `needs_a_date`, `patch`, `imported_note`, `round_trip`, `list_order`) checks 1 to 6 against any host.

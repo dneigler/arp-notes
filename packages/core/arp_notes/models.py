@@ -11,6 +11,7 @@ Conventions
 - Timestamps are ISO-8601 strings on the wire. A datetime handed to a model (a DB row, say) is
   converted with `.isoformat()`, so a host can pass rows straight in.
 - `note_date` is a 'YYYY-MM-DD' string (the house TEXT-date convention), never a date type.
+  `note_time` (K§14) is an 'HH:MM' wall-clock string beside it, never a time type.
 - Entity types stay open strings: they are the host's vocabulary (PT: 'repertoire', 'movement',
   'section', 'composer', 'technique', 'instructor').
 """
@@ -38,6 +39,16 @@ Timestamp = Annotated[
 ]
 Sha256 = Annotated[str, Field(pattern=SHA256_PATTERN, description="64 lowercase hex characters")]
 Confidence = Annotated[float, Field(ge=0.0, le=1.0)]
+# K§14: a 24-hour wall clock, exactly HH:MM (00:00 to 23:59). The pattern is in the generated JSON
+# Schema too, so the UI's ajv and the conformance kit enforce the same rule.
+NOTE_TIME_PATTERN = r"^([01][0-9]|2[0-3]):[0-5][0-9]$"
+NoteTime = Annotated[
+    str,
+    Field(
+        pattern=NOTE_TIME_PATTERN,
+        description="K§14: 24-hour wall clock 'HH:MM', 00:00 to 23:59, no zone",
+    ),
+]
 
 KindHint = Literal["work", "composer", "movement", "technique", "person"]
 LinkStatus = Literal["confirmed", "rejected", "orphaned"]
@@ -128,6 +139,7 @@ class Note(_Model):
     frontmatter: dict[str, Any]
     person: str | None = None
     note_date: str | None = None
+    note_time: NoteTime | None = None
     place: str | None = None
     origin: Literal["app", "source"]
     source_system: str | None = None
@@ -158,6 +170,7 @@ class NoteSummary(_Model):
     title: str
     person: str | None = None
     note_date: str | None = None
+    note_time: NoteTime | None = None
     origin: Literal["app", "source"]
     source_system: str | None = None
     last_synced_at: Timestamp | None = None
@@ -216,17 +229,25 @@ class NoteCreate(_Model):
     body_md: str | None = None
     person: str | None = None
     note_date: str | None = None
+    note_time: NoteTime | None = Field(
+        default=None, description="K§14: needs a note_date; 422 note_time_needs_date otherwise"
+    )
     place: str | None = None
 
 
 class NotePatch(_Model):
-    """PATCH /notes/{id} body. kind/person/note_date/place are editable on both origins."""
+    """PATCH /notes/{id} body. kind/person/note_date/note_time/place edit on both origins."""
 
     kind: str | None = None
     title: str | None = None
     body_md: str | None = None
     person: str | None = None
     note_date: str | None = None
+    note_time: NoteTime | None = Field(
+        default=None,
+        description="K§14: explicit null clears it; a time on a dateless note is 422 "
+        "note_time_needs_date",
+    )
     place: str | None = None
 
 
@@ -288,6 +309,7 @@ class NoteUpsert(_Model):
     kind: str | None = None
     person: str | None = None
     note_date: str | None = None
+    note_time: NoteTime | None = None
     place: str | None = None
     attachments: list[UpsertAttachment] = Field(default_factory=list)
 

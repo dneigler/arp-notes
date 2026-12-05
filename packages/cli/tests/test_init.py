@@ -107,7 +107,7 @@ def test_a_second_run_changes_nothing(tmp_path: Path, capsys: pytest.CaptureFixt
     capsys.readouterr()
     assert init(tmp_path) == 0
     out = capsys.readouterr().out
-    assert out.count("unchanged") == 4
+    assert out.count("unchanged") == 2 + len(SHIPPED)
     assert {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()} == before
 
 
@@ -156,10 +156,11 @@ def test_only_tests_leaves_the_rest_out(tmp_path: Path) -> None:
 def test_the_hosts_own_migration_numbers(tmp_path: Path) -> None:
     assert init(tmp_path, "--migration-number", "43") == 0
     names = sorted(p.name for p in (tmp_path / "migrations").iterdir())
-    assert names == ["043_notes.sql", "044_note_links_lane.sql"]
+    assert names == ["043_notes.sql", "044_note_links_lane.sql", "045_note_time.sql"]
     test = (tmp_path / "tests" / "test_arp_notes_conformance.py").read_text(encoding="utf-8")
     assert '"001_notes.sql": "043_notes.sql"' in test
     assert '"002_note_links_lane.sql": "044_note_links_lane.sql"' in test
+    assert '"003_note_time.sql": "045_note_time.sql"' in test
 
 
 def test_it_finds_the_folders_the_app_already_has(tmp_path: Path) -> None:

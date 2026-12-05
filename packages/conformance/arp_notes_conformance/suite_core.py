@@ -8,6 +8,7 @@ theirs the same way.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from typing import Any
 
@@ -241,6 +242,174 @@ def notes_read_only_import(h: Harness) -> None:
         (patched["title"], patched["body_md"]),
         (h.title(doc), doc.body),
         "title and body of an imported note after refused edits",
+    )
+
+
+# -- note_time (K§14): an optional 'HH:MM' wall clock beside note_date ------------------------
+
+GOOD_TIMES = ("00:00", "09:05", "16:00", "23:59")
+# The contract's own refusals first, then the near misses a loose pattern lets through.
+BAD_TIMES = ("25:99", "24:00", "16:0", "4:00 PM", "16:00:00", "", "12:60", "1600", " 16:00")
+
+
+def exported_pairs(text: str) -> list[tuple[str, str]]:
+    """The `key: value` lines of the leading frontmatter block of an export, in order."""
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return []
+    pairs: list[tuple[str, str]] = []
+    for line in lines[1:]:
+        if line.strip() in ("---", "..."):
+            break
+        found = re.match(r"([A-Za-z_][\w-]*)\s*:\s*(.*)$", line)
+        if found:
+            pairs.append((found.group(1), found.group(2).strip().strip("'\"")))
+    return pairs
+
+
+@check("core.note_time.round_trip")
+def note_time_round_trip(h: Harness) -> None:
+    note = h.create_note("Timed", note_date="2026-12-05", note_time="16:00")
+    same((note["note_date"], note["note_time"]), ("2026-12-05", "16:00"), "POST /notes echo")
+    same(h.get_note(note["id"])["note_time"], "16:00", "GET /notes/{id} note_time")
+    listed = h.list_notes(q=h.tag, origin="app", limit=100)
+    row = next((i for i in listed["items"] if i["id"] == note["id"]), None)
+    need(row is not None, "the timed note is listed")
+    assert row is not None
+    same(row["note_time"], "16:00", "note_time in the list summary")
+
+    if h.fixture.link_target is not None:
+        target = h.fixture.link_target
+        h.confirm(
+            note["id"],
+            {"entity_type": target.entity_type, "entity_id": target.entity_id, "quote": "q"},
+        )
+        path = f"/notes/by-entity/{target.entity_type}/{target.entity_id}"
+        found = h.call("GET", path, shape="EntityNotes", params={"limit": 100})
+        item = next((i for i in found["items"] if i["note"]["id"] == note["id"]), None)
+        need(item is not None, "the timed note is listed by entity")
+        assert item is not None
+        same(item["note"]["note_time"], "16:00", "note_time in the by-entity summary")
+
+    if h.capabilities["export"]:
+        response = h.send("GET", f"/notes/{note['id']}/export")
+        h.expect_status(response, 200, f"GET /notes/{note['id']}/export")
+        pairs = exported_pairs(response.content.decode("utf-8"))
+        keys = [k for k, _ in pairs]
+        need("note_time" in keys, "the export of a timed note carries `note_time`")
+        same(dict(pairs)["note_time"], "16:00", "exported `note_time`")
+        need(
+            keys.index("note_time") == keys.index("note_date") + 1,
+            "the export writes `note_time` right after `note_date`",
+        )
+        plain = h.create_note("Untimed", note_date="2026-12-05")
+        same(plain["note_time"], None, "note_time of a note made without one")
+        bare = h.send("GET", f"/notes/{plain['id']}/export").content.decode("utf-8")
+        need(
+            "note_time" not in [k for k, _ in exported_pairs(bare)],
+            "the export of a note without a time leaves `note_time` out",
+        )
+
+
+@check("core.note_time.format")
+def note_time_format(h: Harness) -> None:
+    for value in GOOD_TIMES:
+        note = h.create_note(f"Good {value}", note_date="2026-12-05", note_time=value)
+        same(note["note_time"], value, f"note_time {value!r} echo")
+    made = h.create_note("Keeps", note_date="2026-12-05", note_time="16:00")
+    for bad in BAD_TIMES:
+        body = {"title": f"Bad {h.tag}", "note_date": "2026-12-05", "note_time": bad}
+        h.fails("POST", "/notes", REJECTED, json=body)
+        h.fails("PATCH", f"/notes/{made['id']}", REJECTED, json={"note_time": bad})
+    same(h.get_note(made["id"])["note_time"], "16:00", "note_time after refused patches")
+    listed = h.list_notes(q=f"Bad {h.tag}", origin="app")
+    same(listed["items"], [], "notes written by refused creates")
+
+
+@check("core.note_time.needs_a_date")
+def note_time_needs_a_date(h: Harness) -> None:
+    body = {"title": f"No date {h.tag}", "kind": h.kind, "note_time": "16:00"}
+    h.fails("POST", "/notes", 422, "note_time_needs_date", json=body)
+    same(h.list_notes(q=f"No date {h.tag}", origin="app")["items"], [], "note of a refused create")
+
+    note = h.create_note("Dateless")
+    same((note["note_date"], note["note_time"]), (None, None), "a note with neither")
+    h.fails(
+        "PATCH", f"/notes/{note['id']}", 422, "note_time_needs_date", json={"note_time": "16:00"}
+    )
+    same(h.get_note(note["id"])["note_time"], None, "note_time after the refused patch")
+    both = h.call(
+        "PATCH",
+        f"/notes/{note['id']}",
+        shape="Note",
+        json={"note_date": "2026-12-05", "note_time": "16:00"},
+    )
+    same((both["note_date"], both["note_time"]), ("2026-12-05", "16:00"), "date and time together")
+
+    named = {"note_date": None, "note_time": "17:00"}
+    h.fails("PATCH", f"/notes/{note['id']}", 422, "note_time_needs_date", json=named)
+    same(h.get_note(note["id"])["note_time"], "16:00", "note_time after a patch that names both")
+
+    cleared = h.call("PATCH", f"/notes/{note['id']}", shape="Note", json={"note_date": None})
+    same(
+        (cleared["note_date"], cleared["note_time"]),
+        (None, None),
+        "clearing note_date clears note_time in the same statement",
+    )
+
+
+@check("core.note_time.patch")
+def note_time_patch(h: Harness) -> None:
+    note = h.create_note("Patch", note_date="2026-12-05", note_time="16:00")
+    moved = h.call("PATCH", f"/notes/{note['id']}", shape="Note", json={"note_date": "2026-12-06"})
+    same((moved["note_date"], moved["note_time"]), ("2026-12-06", "16:00"), "moving the date")
+    later = h.call("PATCH", f"/notes/{note['id']}", shape="Note", json={"note_time": "17:30"})
+    same((later["note_date"], later["note_time"]), ("2026-12-06", "17:30"), "changing the time")
+    need(later["version"] > note["version"], "a time edit advances an app note's version")
+    same(later["body_md"], note["body_md"], "body_md after a time edit")
+    cleared = h.call("PATCH", f"/notes/{note['id']}", shape="Note", json={"note_time": None})
+    same((cleared["note_date"], cleared["note_time"]), ("2026-12-06", None), "null clears the time")
+
+
+@check("core.note_time.imported_note")
+def note_time_imported_note(h: Harness) -> None:
+    doc = h.fixture.doc("scratch")
+    note_id, _ = h.upsert(doc, note_date="2026-10-18")
+    patched = h.call("PATCH", f"/notes/{note_id}", shape="Note", json={"note_time": "16:00"})
+    same(patched["note_time"], "16:00", "PATCH of note_time on an imported note")
+    same(patched["body_md"], doc.body, "body of an imported note after a time edit")
+
+    again = h.upsert_body(doc, body=doc.body + "\nMore.\n", note_date="2026-10-18")
+    result = h.call("POST", "/notes/sync/upsert", shape="UpsertResult", json=again)
+    same(result["outcome"], "updated", "upsert that names no time")
+    same(h.get_note(note_id)["note_time"], "16:00", "note_time after an upsert that names none")
+
+    named = h.upsert_body(doc, body=doc.body + "\nEven more.\n", note_time="17:30")
+    h.call("POST", "/notes/sync/upsert", shape="UpsertResult", json=named)
+    same(h.get_note(note_id)["note_time"], "17:30", "note_time after an upsert that names one")
+
+    dateless = h.upsert_body(doc, label="dateless", note_time="16:00")
+    dateless.pop("note_date", None)
+    h.fails("POST", "/notes/sync/upsert", 422, "note_time_needs_date", json=dateless)
+    bad = h.upsert_body(doc, label="badtime", note_date="2026-10-18", note_time="4:00 PM")
+    h.fails("POST", "/notes/sync/upsert", REJECTED, json=bad)
+
+
+@check("core.note_time.list_order")
+def note_time_list_order(h: Harness) -> None:
+    # The list order is newest day first, then newest edit: a time never reorders two notes.
+    evening = h.create_note("Evening", note_date="2026-12-05", note_time="18:00")
+    morning = h.create_note("Morning", note_date="2026-12-05", note_time="09:00")
+    with_time = h.list_notes(q=h.tag, origin="app", limit=100)
+    same(
+        [i["id"] for i in with_time["items"] if i["id"] in (evening["id"], morning["id"])],
+        [morning["id"], evening["id"]],
+        "two notes on one day, listed",
+    )
+    day = h.list_notes(q=h.tag, origin="app", date_from="2026-12-05", date_to="2026-12-05")
+    need(
+        {evening["id"], morning["id"]} <= {i["id"] for i in day["items"]},
+        "date_from/date_to match on the date alone",
     )
 
 

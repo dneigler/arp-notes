@@ -38,3 +38,11 @@ def test_k13_amendments_are_folded_in() -> None:
     assert "review_pending = len(links) + len(unresolved) + len(action_items)" in text
     assert "len(ambiguous)" not in text
     assert "`HostConfig.hygiene.merge(user_id, entity_type" in text
+
+
+def test_k14_note_time_is_written_up() -> None:
+    text = PROTOCOL.read_text()
+    assert re.search(r"^## K§14 ", text, re.M)
+    assert "note_time TEXT" in text and "^([01][0-9]|2[0-3]):[0-5][0-9]$" in text
+    assert "note_time_needs_date" in text
+    assert "`note_time?` on notes (K§14" in text  # the status paragraph names the additive field

@@ -169,11 +169,11 @@ def test_a3_input_fields_are_all_present() -> None:
         *("kind", "origin", "source_system", "q", "date_from", "date_to", "limit"),
     }
     assert props["create_note"] == {
-        *("title", "body_md", "kind", "person", "note_date", "place"),
+        *("title", "body_md", "kind", "person", "note_date", "note_time", "place"),
         *("source_system", "source_doc_id"),
     }
     assert props["update_note"] == {
-        *("note_id", "title", "body_md", "kind", "person", "note_date", "place")
+        *("note_id", "title", "body_md", "kind", "person", "note_date", "note_time", "place")
     }
     assert props["propose_note_enrichment"] >= {"note_id", "llm"}
     # ConfirmBody + note_id

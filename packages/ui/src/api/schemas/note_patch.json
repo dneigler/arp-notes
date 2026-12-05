@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": true,
-  "description": "PATCH /notes/{id} body. kind/person/note_date/place are editable on both origins.",
+  "description": "PATCH /notes/{id} body. kind/person/note_date/note_time/place edit on both origins.",
   "properties": {
     "body_md": {
       "anyOf": [
@@ -38,6 +38,21 @@
       ],
       "default": null,
       "title": "Note Date"
+    },
+    "note_time": {
+      "anyOf": [
+        {
+          "description": "K§14: 24-hour wall clock 'HH:MM', 00:00 to 23:59, no zone",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "K§14: explicit null clears it; a time on a dateless note is 422 note_time_needs_date",
+      "title": "Note Time"
     },
     "person": {
       "anyOf": [

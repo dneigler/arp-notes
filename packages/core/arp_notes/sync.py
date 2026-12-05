@@ -25,7 +25,7 @@ from arp_notes.models import (
     UpsertAttachment,
     UpsertResult,
 )
-from arp_notes.repo import emit_event, find_blob_ids, source_label
+from arp_notes.repo import NoteTimeNeedsDate, emit_event, find_blob_ids, source_label
 
 log = logging.getLogger(__name__)
 
@@ -236,8 +236,9 @@ def upsert(
       note came back). `unchanged`: same hash; the path, URL and last_synced_at still follow the
       source, so a rename keeps the id and updates source_path/source_url.
     - On update title, body, frontmatter, URL and attachments are replaced. kind, person,
-      note_date and place change only when the request supplies them (a user may have edited
-      them in the app).
+      note_date, note_time and place change only when the request supplies them (a user may have
+      edited them in the app). A `note_time` needs a date, sent or already stored (K§14): without
+      one the upsert raises NoteTimeNeedsDate (422) and writes nothing.
     - Attachments whose sha256 has no blob yet are returned in `missing_attachments`; upload them
       and upsert again. The attachment rows are reconciled on every call, `unchanged` included.
     - Links whose anchor left the body become 'orphaned' (never deleted) and are counted in
@@ -255,18 +256,22 @@ def upsert(
         missing = list(dict.fromkeys(a.sha256 for a in wanted if a.sha256 not in blob_ids))
         identity = [user_id, body.source_system, body.source_workspace, body.source_doc_id]
         existing = cfg.db.run(
-            f"SELECT id, content_hash, deleted_at FROM notes WHERE {_IDENTITY} FOR UPDATE",
+            "SELECT id, content_hash, deleted_at, note_date FROM notes"
+            f" WHERE {_IDENTITY} FOR UPDATE",
             identity,
         )
+        if body.note_time is not None and body.note_date is None:
+            if not existing or existing[0]["note_date"] is None:
+                raise NoteTimeNeedsDate("note_time needs a note_date")
         note_id = 0
         outcome = "created"
         if not existing:
             created = cfg.db.run(
                 "INSERT INTO notes (user_id, kind, title, body_md, frontmatter, person,"
-                " note_date, place, origin, source_system, source_workspace, source_doc_id,"
-                " source_path, source_url, source_modified_at, content_hash, last_synced_at,"
-                " created_via, version) VALUES (%s, %s, %s, %s, %s::jsonb, %s, %s, %s, 'source',"
-                " %s, %s, %s, %s, %s, %s, %s, CURRENT_TIMESTAMP, %s, 1)"
+                " note_date, note_time, place, origin, source_system, source_workspace,"
+                " source_doc_id, source_path, source_url, source_modified_at, content_hash,"
+                " last_synced_at, created_via, version) VALUES (%s, %s, %s, %s, %s::jsonb, %s,"
+                " %s, %s, %s, 'source', %s, %s, %s, %s, %s, %s, %s, CURRENT_TIMESTAMP, %s, 1)"
                 " ON CONFLICT (user_id, source_system, source_workspace, source_doc_id)"
                 " WHERE source_doc_id IS NOT NULL DO NOTHING RETURNING id",
                 [
@@ -277,6 +282,7 @@ def upsert(
                     json.dumps(body.frontmatter or {}),
                     body.person,
                     body.note_date,
+                    body.note_time,
                     body.place,
                     body.source_system,
                     body.source_workspace,
@@ -306,7 +312,8 @@ def upsert(
                 cfg.db.run(
                     "UPDATE notes SET title = %s, body_md = %s, frontmatter = %s::jsonb,"
                     " kind = COALESCE(%s, kind), person = COALESCE(%s, person),"
-                    " note_date = COALESCE(%s, note_date), place = COALESCE(%s, place),"
+                    " note_date = COALESCE(%s, note_date), note_time = COALESCE(%s, note_time),"
+                    " place = COALESCE(%s, place),"
                     " source_path = %s, source_url = %s, source_modified_at = %s,"
                     " content_hash = %s, last_synced_at = CURRENT_TIMESTAMP, deleted_at = NULL,"
                     " updated_at = CURRENT_TIMESTAMP WHERE id = %s",
@@ -317,6 +324,7 @@ def upsert(
                         body.kind,
                         body.person,
                         body.note_date,
+                        body.note_time,
                         body.place,
                         body.source_path,
                         body.source_url,

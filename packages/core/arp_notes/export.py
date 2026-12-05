@@ -3,8 +3,8 @@
 `export_note` returns the note as one Markdown document and the manifest of its attachments.
 
 - An app-authored note (origin='app') gets a frontmatter block: `arp_id`, `kind`, `person`,
-  `note_date`, `place`, `exported_at` (empty ones left out). When the body already opens with a
-  frontmatter block the keys go inside it, never in a second block.
+  `note_date`, `note_time`, `place`, `exported_at` (empty ones left out). When the body already
+  opens with a frontmatter block the keys go inside it, never in a second block.
 - An imported note (origin='source') is exported verbatim: its stored body already is the source
   file, `arp_id` included (D1). Nothing is added unless the caller asks for enrichment.
 - `with_enrichment` is opt-in, so a pull never rewrites a user's frontmatter by surprise. Style
@@ -172,6 +172,7 @@ def _header_entries(note: Note, exported_at: str) -> list[tuple[str, list[str]]]
         ("kind", note.kind),
         ("person", note.person),
         ("note_date", note.note_date),
+        ("note_time", note.note_time),
         ("place", note.place),
         ("exported_at", exported_at),
     ]

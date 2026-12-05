@@ -200,6 +200,29 @@ def _drop_a_hygiene_tool(mp: pytest.MonkeyPatch) -> None:
     mp.setattr(ref_host, "TOOLS", [t for t in ref_host.TOOLS if t.name != "apply_fix"])
 
 
+def _time_without_a_date_is_kept(mp: pytest.MonkeyPatch) -> None:
+    create_note = repo.create_note
+
+    def dated(cfg: Any, user_id: str, body: Any, **kw: Any) -> Any:
+        body = body.model_copy(update={"note_date": body.note_date or "2026-01-01"})
+        return create_note(cfg, user_id, body, **kw)
+
+    mp.setattr(repo, "create_note", dated)
+
+
+def _time_ignored_on_patch(mp: pytest.MonkeyPatch) -> None:
+    mp.setattr(repo, "_ALWAYS_EDITABLE", ("kind", "person", "note_date", "place"))
+
+
+def _export_without_the_time(mp: pytest.MonkeyPatch) -> None:
+    header_entries = export._header_entries
+
+    def without(note: Any, exported_at: str) -> Any:
+        return [e for e in header_entries(note, exported_at) if e[0] != "note_time"]
+
+    mp.setattr(export, "_header_entries", without)
+
+
 TEETH = [
     ("attachments.signed_content", _accept_any_signature, "refused with 403"),
     ("attachments.ticket_single_use", _tickets_never_spent, "replay"),
@@ -210,6 +233,9 @@ TEETH = [
     ("export.app_note_markdown", _export_without_a_header, "arp_id"),
     ("export.round_trip_attachments", _export_adds_a_line, "export of an import"),
     ("mcp.tools_list", _drop_a_hygiene_tool, "apply_fix"),
+    ("core.note_time.needs_a_date", _time_without_a_date_is_kept, "422"),
+    ("core.note_time.patch", _time_ignored_on_patch, "changing the time"),
+    ("core.note_time.round_trip", _export_without_the_time, "note_time"),
 ]
 
 

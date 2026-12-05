@@ -108,7 +108,7 @@ def test_note_delete_cascades_to_links_and_attachments(notes_db: FakeDb) -> None
 def test_migration_002_adds_the_lane_to_a_database_that_has_only_001(fakedb: FakeDb) -> None:
     fakedb.run(schema.ddl())  # a host that applied 001 before 002 existed
     names = [name for name, _ in schema.migrations()]
-    assert names == ["002_note_links_lane.sql"]
+    assert names == ["002_note_links_lane.sql", "003_note_time.sql"]
     for _name, text in schema.migrations():
         fakedb.run(text)
         fakedb.run(text)  # idempotent

@@ -85,7 +85,7 @@ class NoteNotFound(NotesError):
 
 
 class ReadOnlyImport(NotesError):
-    """origin='source' notes only accept kind/person/note_date/place edits (A.2)."""
+    """origin='source' notes only accept kind/person/note_date/note_time/place edits (A.2, K§14)."""
 
     status = 409
     code = "read_only_import"
@@ -108,6 +108,13 @@ class ActionNeedsLink(NotesError):
 class InvalidLinkIndex(NotesError):
     status = 422
     code = "invalid_link_index"
+
+
+class NoteTimeNeedsDate(NotesError):
+    """K§14: a note_time with no note_date (sent or stored) to belong to."""
+
+    status = 422
+    code = "note_time_needs_date"
 
 
 class SomedayUnsupported(NotesError):
@@ -233,14 +240,14 @@ def source_label(row: dict[str, Any]) -> str:
 # ---------------------------------------------------------------------------------------------
 
 _NOTE_COLS = (
-    "id, user_id, kind, title, body_md, frontmatter, person, note_date, place, origin,"
+    "id, user_id, kind, title, body_md, frontmatter, person, note_date, note_time, place, origin,"
     " source_system, source_workspace, source_doc_id, source_path, source_url,"
     " source_modified_at, content_hash, last_synced_at, deleted_at, created_via, version,"
     " created_at, updated_at, proposed_at, review_pending"
 )
 
 _SUMMARY_COLS = (
-    "n.id, n.kind, n.title, n.person, n.note_date, n.origin, n.source_system,"
+    "n.id, n.kind, n.title, n.person, n.note_date, n.note_time, n.origin, n.source_system,"
     " n.source_workspace, n.source_path, n.last_synced_at, n.deleted_at, n.updated_at,"
     " n.created_at, n.review_pending, (n.frontmatter -> 'duration') AS duration"
 )
@@ -380,6 +387,7 @@ def _summaries(
                     "title": row["title"],
                     "person": row["person"],
                     "note_date": row["note_date"],
+                    "note_time": row["note_time"],
                     "origin": row["origin"],
                     "source_system": row["source_system"],
                     "source_workspace": row["source_workspace"],
@@ -673,11 +681,17 @@ def reconcile_body_attachments(cfg: HostConfig, user_id: str, note_id: int, body
 def create_note(
     cfg: HostConfig, user_id: str, body: NoteCreate, *, created_via: str = "web"
 ) -> Note:
-    """A.2 `POST /notes`: an app-authored note (origin='app'). Emits `note_created`."""
+    """A.2 `POST /notes`: an app-authored note (origin='app'). Emits `note_created`.
+
+    A `note_time` needs a `note_date` (K§14): without one this raises NoteTimeNeedsDate (422).
+    """
+    if body.note_time is not None and body.note_date is None:
+        raise NoteTimeNeedsDate("note_time needs a note_date")
     with cfg.db.transaction():
         rows = cfg.db.run(
-            "INSERT INTO notes (user_id, kind, title, body_md, person, note_date, place, origin,"
-            " created_via, version) VALUES (%s, %s, %s, %s, %s, %s, %s, 'app', %s, 1) RETURNING id",
+            "INSERT INTO notes (user_id, kind, title, body_md, person, note_date, note_time, place,"
+            " origin, created_via, version)"
+            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'app', %s, 1) RETURNING id",
             [
                 user_id,
                 body.kind or "note",
@@ -685,6 +699,7 @@ def create_note(
                 body.body_md or "",
                 body.person,
                 body.note_date,
+                body.note_time,
                 body.place,
                 created_via,
             ],
@@ -695,18 +710,22 @@ def create_note(
     return get_note(cfg, user_id, note_id)
 
 
-# kind/person/note_date/place are editable on both origins; the rest is the source's.
-_ALWAYS_EDITABLE = ("kind", "person", "note_date", "place")
+# kind/person/note_date/note_time/place are editable on both origins; the rest is the source's.
+_ALWAYS_EDITABLE = ("kind", "person", "note_date", "note_time", "place")
 _NOT_NULL = ("kind", "title", "body_md")
 
 
 def patch_note(cfg: HostConfig, user_id: str, note_id: int, body: NotePatch) -> Note:
     """A.2 `PATCH /notes/{id}`.
 
-    Only fields present in the request change. `person`, `note_date` and `place` can be cleared
-    with an explicit null; `kind`, `title` and `body_md` ignore null. For origin='source' a
-    title or body edit raises ReadOnlyImport (409). An app note's `version` advances so a
-    concurrent autosave sees the conflict.
+    Only fields present in the request change. `person`, `note_date`, `note_time` and `place` can
+    be cleared with an explicit null; `kind`, `title` and `body_md` ignore null. For
+    origin='source' a title or body edit raises ReadOnlyImport (409). An app note's `version`
+    advances so a concurrent autosave sees the conflict.
+
+    K§14: a time needs a date. A patch that would leave a `note_time` on a note without a
+    `note_date` raises NoteTimeNeedsDate (422) and writes nothing; a patch that clears the date
+    and does not name `note_time` clears the time in the same statement.
     """
     sent = body.model_fields_set
     with cfg.db.transaction():
@@ -721,6 +740,13 @@ def patch_note(cfg: HostConfig, user_id: str, note_id: int, body: NotePatch) -> 
             if column not in _ALWAYS_EDITABLE and row["origin"] == "source":
                 raise ReadOnlyImport("imported notes are read-only; edit the source")
             values[column] = value
+        if "note_date" in values and values["note_date"] is None and "note_time" not in sent:
+            values["note_time"] = None  # the date went, so the time goes with it
+        if "note_date" in values or "note_time" in values:
+            date = values["note_date"] if "note_date" in values else row["note_date"]
+            time = values["note_time"] if "note_time" in values else row["note_time"]
+            if time is not None and date is None:
+                raise NoteTimeNeedsDate("note_time needs a note_date")
         if values:
             assignments = [f"{column} = %s" for column in values]
             if row["origin"] == "app":
