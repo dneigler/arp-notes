@@ -49,6 +49,40 @@ export function formatNoteDate(value) {
   return `${weekday} ${p.d} ${MONTHS[p.m].slice(0, 3)} ${p.y}`
 }
 
+/** True for exactly 'HH:MM', 00:00 to 23:59 (K§14). */
+export function isNoteTime(value) {
+  return typeof value === 'string' && /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(value)
+}
+
+/**
+ * '16:00' or '4:00 PM' from a note_time ('HH:MM'): the locale's 12 or 24 hour clock (`locale`
+ * defaults to the viewer's). note_time is a wall clock, like note_date a calendar date, so it is
+ * formatted in UTC from its own digits and never shifts by the viewer's zone. '' when the value is
+ * not a note_time. The narrow no-break space some ICU versions put before AM/PM becomes a plain space.
+ */
+export function formatNoteTime(value, locale) {
+  if (!isNoteTime(value)) return ''
+  const [h, m] = value.split(':').map(Number)
+  const options = { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }
+  // A 24 hour clock pads the hour ('09:05'); a 12 hour one does not ('9:05 AM').
+  const cycle = new Intl.DateTimeFormat(locale, options).resolvedOptions().hourCycle
+  if (cycle === 'h23' || cycle === 'h24') options.hour = '2-digit'
+  return new Intl.DateTimeFormat(locale, options)
+    .format(Date.UTC(1970, 0, 1, h, m))
+    .replace(/[\u202f\u00a0]/g, ' ')
+}
+
+/** `dateText` followed by ', <time>' when `time` is a note_time; `dateText` unchanged otherwise. */
+export function withNoteTime(dateText, time, locale) {
+  const clock = formatNoteTime(time, locale)
+  return dateText && clock ? `${dateText}, ${clock}` : dateText
+}
+
+/** 'Sun 18 Oct 2026, 16:00' (or '4:00 PM') from note_date and note_time; the date alone without a time. */
+export function formatNoteDateTime(date, time, locale) {
+  return withNoteTime(formatNoteDate(date), time, locale)
+}
+
 /** '18 Oct' from a timestamp or date. */
 export function formatDayMonth(value, timeZone) {
   const ms = parseTimestamp(value)

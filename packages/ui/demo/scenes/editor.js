@@ -71,7 +71,7 @@ const css = `
 
 function Desk({ capabilities, onReady, body = BODY }) {
   const [doc, setDoc] = useState(body)
-  const [meta, setMeta] = useState({ title: '2026-10-18 Roy Howat masterclass', kind: 'masterclass', note_date: '2026-10-18' })
+  const [meta, setMeta] = useState({ title: '2026-10-18 Roy Howat masterclass', kind: 'masterclass', note_date: '2026-10-18', note_time: '16:00' })
   const [status, setStatus] = useState({ uploads: [] })
   const schemes = DESK_SCHEMES
   const upload = (file, { onProgress }) => {

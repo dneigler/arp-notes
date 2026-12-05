@@ -3,7 +3,7 @@
 // through onFiltersChange, and routes are the host's (hrefForNote).
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { ChevronDownIcon, DocIcon, PlusIcon, SyncIcon } from './icons.jsx'
-import { durationMinutes, formatNoteDate, kindLabel, monthKey, monthTitle, relativeTime, sourceFolder, systemLabel } from './format.js'
+import { durationMinutes, formatNoteDate, kindLabel, monthKey, monthTitle, relativeTime, sourceFolder, systemLabel, withNoteTime } from './format.js'
 import { useIsPhone } from './hooks.js'
 import { OriginBadge, ReviewBadge, EntityChip, activityLabel, originKind } from './parts.jsx'
 import { styles } from './styles.js'
@@ -160,11 +160,11 @@ function Thumb({ note, strings, isEmpty, phone, onAttachmentExpired }) {
   )
 }
 
-function metaLine(note, strings, phone) {
+function metaLine(note, strings, phone, locale) {
   const parts = [kindLabel(note.kind)]
   if (note.person) parts.push(note.person)
   const date = formatNoteDate(note.note_date)
-  if (date) parts.push(phone ? date.replace(/^\w{3} /, '').replace(/ \d{4}$/, '') : date)
+  if (date) parts.push(withNoteTime(phone ? date.replace(/^\w{3} /, '').replace(/ \d{4}$/, '') : date, note.note_time, locale))
   const minutes = durationMinutes(note)
   if (minutes != null && !phone) parts.push(strings.minutes(minutes))
   if (originKind(note) === 'source' && !phone) {
@@ -173,7 +173,7 @@ function metaLine(note, strings, phone) {
   return parts.filter(Boolean).join(' · ')
 }
 
-function Row({ note, strings, now, hrefForNote, isEmpty, phone, onAttachmentExpired }) {
+function Row({ note, strings, now, locale, hrefForNote, isEmpty, phone, onAttachmentExpired }) {
   const top = note.top_links ?? []
   const shownChips = phone ? top.slice(0, 2) : top
   const extraLinks = Math.max(0, (note.link_count ?? 0) - shownChips.length)
@@ -202,11 +202,11 @@ function Row({ note, strings, now, hrefForNote, isEmpty, phone, onAttachmentExpi
           {phone ? (
             <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
               <OriginBadge note={note} strings={strings} short />
-              <span style={{ ...styles.muted, fontSize: 13 }}>{metaLine(note, strings, true)}</span>
+              <span style={{ ...styles.muted, fontSize: 13 }}>{metaLine(note, strings, true, locale)}</span>
             </div>
           ) : (
             <div style={{ ...styles.muted, fontSize: 13 }}>
-              {metaLine(note, strings, false)}
+              {metaLine(note, strings, false, locale)}
               {origin === 'llm' ? ` · ${strings.llmProvenance}` : ''}
             </div>
           )}
@@ -276,6 +276,7 @@ function EmptyState({ strings, onNew, howSyncingHref, phone }) {
  * @param {(note: import('../api/types.js').NoteSummary) => boolean} [props.isEmpty]  Decides the dashed 'Empty' tile.
  * @param {'auto'|'desktop'|'phone'} [props.layout]
  * @param {number} [props.now]  Epoch ms for relative times (tests).
+ * @param {string} [props.locale]  BCP 47 tag for a note's time (12 or 24 hour clock); default the viewer's.
  * @param {boolean} [props.showHeading]  Render the 'Notes' heading block (default true).
  * @param {Partial<import('./strings.js').STRINGS>} [props.strings]
  */
@@ -296,6 +297,7 @@ export function NotesList({
   isEmpty = defaultIsEmpty,
   layout = 'auto',
   now,
+  locale,
   showHeading = true,
   strings: stringOverrides,
 }) {
@@ -453,7 +455,7 @@ export function NotesList({
                 </h2>
                 <ul style={{ margin: 0, padding: 0 }}>
                   {notes.map((note) => (
-                    <Row key={note.id} note={note} strings={strings} now={clock} hrefForNote={hrefForNote} isEmpty={isEmpty} phone={phone} onAttachmentExpired={onAttachmentExpired} />
+                    <Row key={note.id} note={note} strings={strings} now={clock} locale={locale} hrefForNote={hrefForNote} isEmpty={isEmpty} phone={phone} onAttachmentExpired={onAttachmentExpired} />
                   ))}
                 </ul>
               </section>

@@ -68,6 +68,7 @@ const written = {
   title: 'Op. 10 nº 3 — after Keller',
   person: null,
   note_date: '2026-10-19',
+  note_time: '09:30',
   origin: 'app',
   source_system: null,
   source_workspace: null,

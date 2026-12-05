@@ -44,6 +44,7 @@
  * @property {string} title
  * @property {string|null} [person]
  * @property {string|null} [note_date]
+ * @property {string|null} [note_time]  K§14: 'HH:MM' (24 h wall clock) or null; present on every read.
  * @property {'source'|'app'} origin
  * @property {string|null} [source_system]
  * @property {string|null} [source_workspace]
@@ -67,6 +68,9 @@
  * @property {string} title
  * @property {string} body_md
  * @property {Object<string, unknown>} frontmatter
+ * @property {string|null} [person]
+ * @property {string|null} [note_date]  'YYYY-MM-DD'.
+ * @property {string|null} [note_time]  K§14: 'HH:MM' (24 h wall clock) or null; present on every read.
  * @property {'source'|'app'} origin
  * @property {string|null} [source_system]
  * @property {string|null} [source_workspace]
@@ -77,6 +81,30 @@
  * @property {Attachment[]} attachments
  * @property {NoteLink[]} links
  * @property {number} [review_pending]
+ */
+
+/**
+ * POST /notes body.
+ * @typedef {Object} NoteCreate
+ * @property {string} title
+ * @property {string} [kind]
+ * @property {string} [body_md]
+ * @property {string|null} [person]
+ * @property {string|null} [note_date]
+ * @property {string|null} [note_time]  K§14: 'HH:MM'. Needs note_date (422 note_time_needs_date otherwise).
+ * @property {string|null} [place]
+ */
+
+/**
+ * PATCH /notes/{id} body: only the fields present change.
+ * @typedef {Object} NotePatch
+ * @property {string} [title]
+ * @property {string} [kind]
+ * @property {string} [body_md]
+ * @property {string|null} [person]
+ * @property {string|null} [note_date]  Null clears it, and the time with it unless `note_time` is named.
+ * @property {string|null} [note_time]  K§14: 'HH:MM'; null clears it.
+ * @property {string|null} [place]
  */
 
 /**

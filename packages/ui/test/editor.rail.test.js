@@ -143,6 +143,69 @@ describe('NoteMetaFields', () => {
     expect(onChange).toHaveBeenCalledWith({ note_date: null })
   })
 
+  const set = (input, value) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value)
+    act(() => {
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  }
+  const field = (el, text) => document.getElementById([...el.querySelectorAll('label')].find((l) => l.textContent === text).htmlFor)
+
+  it('shows the time beside the date, with a label and a native time input', () => {
+    const el = mount(h(NoteMetaFields, { title: 'Roy', kind: 'masterclass', note_date: '2026-10-18', note_time: '16:00', kinds, onChange: () => {} }))
+    const time = field(el, 'Time')
+    expect(time.type).toBe('time')
+    expect(time.value).toBe('16:00')
+    expect(time.getAttribute('id')).toBeTruthy()
+    // Same row as the date, so they wrap together and never overlap.
+    expect(time.closest('[data-arpn=note-meta] > div:nth-child(2)')).toBe(field(el, 'Date').closest('[data-arpn=note-meta] > div:nth-child(2)'))
+    expect(parseInt(time.style.minHeight, 10)).toBeGreaterThanOrEqual(44)
+    expect(parseInt(field(el, 'Date').style.minHeight, 10)).toBeGreaterThanOrEqual(44)
+    expect(el.querySelector('[data-arpn=note-meta] > div:nth-child(2)').style.flexWrap).toBe('wrap')
+    expect(time.style.minWidth === '' ? time.parentElement.style.minWidth : time.style.minWidth).not.toBe('')
+  })
+
+  it('an empty time input means no time', () => {
+    const el = mount(h(NoteMetaFields, { title: 'A', kind: 'note', note_date: '2026-10-18', note_time: null, kinds, onChange: () => {} }))
+    expect(field(el, 'Time').value).toBe('')
+  })
+
+  it('reports {note_time} when the time changes and null when it is cleared', () => {
+    const onChange = vi.fn()
+    const el = mount(h(NoteMetaFields, { title: 'A', kind: 'note', note_date: '2026-10-18', note_time: '16:00', kinds, onChange }))
+    set(field(el, 'Time'), '17:30')
+    set(field(el, 'Time'), '')
+    expect(onChange.mock.calls.map((c) => c[0])).toEqual([{ note_time: '17:30' }, { note_time: null }])
+  })
+
+  it('emptying the date empties the time with it (the server clears it too)', () => {
+    const onChange = vi.fn()
+    const el = mount(h(NoteMetaFields, { title: 'A', kind: 'note', note_date: '2026-10-18', note_time: '16:00', kinds, onChange }))
+    set(field(el, 'Date'), '')
+    expect(onChange).toHaveBeenCalledWith({ note_date: null, note_time: null })
+  })
+
+  it('moving the date alone does not touch the time', () => {
+    const onChange = vi.fn()
+    const el = mount(h(NoteMetaFields, { title: 'A', kind: 'note', note_date: '2026-10-18', note_time: '16:00', kinds, onChange }))
+    set(field(el, 'Date'), '2026-10-19')
+    expect(onChange).toHaveBeenCalledWith({ note_date: '2026-10-19' })
+  })
+
+  it('disables the time with the other fields, and has nothing to attach a time to without a date', () => {
+    const el = mount(h(NoteMetaFields, { title: 'A', kind: 'note', note_date: '2026-10-18', note_time: '16:00', kinds, onChange: () => {}, disabled: true }))
+    for (const input of el.querySelectorAll('input, select')) expect(input.disabled, input.outerHTML).toBe(true)
+    cleanup()
+    const dateless = mount(h(NoteMetaFields, { title: 'A', kind: 'note', note_date: null, note_time: null, kinds, onChange: () => {} }))
+    expect(field(dateless, 'Time').disabled).toBe(true) // K§14: a time needs a date
+    expect(field(dateless, 'Date').disabled).toBe(false)
+  })
+
+  it('takes its label from the strings prop', () => {
+    const el = mount(h(NoteMetaFields, { title: 'A', kind: 'note', note_date: '2026-10-18', kinds, onChange: () => {}, strings: { time: 'Heure' } }))
+    expect(field(el, 'Heure').type).toBe('time')
+  })
+
   it('keeps showing a kind the host no longer lists', () => {
     const el = mount(h(NoteMetaFields, { title: '', kind: 'legacy', kinds, onChange: () => {} }))
     const select = el.querySelector('select')

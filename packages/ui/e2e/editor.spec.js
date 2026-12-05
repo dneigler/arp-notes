@@ -47,6 +47,22 @@ for (const viewport of VIEWPORTS) {
   }
 }
 
+for (const viewport of VIEWPORTS) {
+  test(`the Date and Time inputs are 44 px tall and never overlap at ${viewport.width}px`, async ({ page }) => {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height })
+    await openScene(page, 'editor-desk', THEMES[0])
+    const date = page.getByLabel('Date', { exact: true })
+    const time = page.getByLabel('Time', { exact: true })
+    await expect(time).toHaveValue('16:00')
+    const [d, t] = [await date.boundingBox(), await time.boundingBox()]
+    expect(d.height).toBeGreaterThanOrEqual(44)
+    expect(t.height).toBeGreaterThanOrEqual(44)
+    const apart = d.x + d.width <= t.x + 0.5 || t.x + t.width <= d.x + 0.5 || d.y + d.height <= t.y + 0.5 || t.y + t.height <= d.y + 0.5
+    expect(apart, `date ${JSON.stringify(d)} time ${JSON.stringify(t)}`).toBe(true)
+    expect(t.x + t.width).toBeLessThanOrEqual(viewport.width)
+  })
+}
+
 const editor = (page) => page.getByRole('textbox', { name: 'Note body' })
 
 test('the desk draws resolved chips, a not-found chip, and the rail agrees', async ({ page }) => {

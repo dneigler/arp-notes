@@ -101,6 +101,7 @@ export const styles = {
   meta: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 12 },
   metaRow: { display: 'flex', gap: 12, flexWrap: 'wrap' },
   field: { display: 'flex', flexDirection: 'column', gap: 4, flex: '1 1 160px', minWidth: 0 },
+  timeField: { flex: '1 1 120px' },
   label: { fontSize: 13, fontWeight: 600, color: v('fg2') },
   input: {
     minHeight: 44,

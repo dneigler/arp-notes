@@ -43,6 +43,8 @@ export const EDITOR_STRINGS = {
   title: 'Title',
   kind: 'Kind',
   date: 'Date',
+  time: 'Time',
+  timeNeedsDate: 'Pick a date first',
   kindLabel: (kind) => (kind ? kind.charAt(0).toUpperCase() + kind.slice(1) : ''),
 
   // EditorRail.

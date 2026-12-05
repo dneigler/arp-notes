@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ConfirmDialog } from './ConfirmDialog.jsx'
 import { ChevronRightIcon, ExternalIcon, SyncIcon } from './icons.jsx'
-import { durationMinutes, formatClock, formatDayMonth, formatNoteDate, kindLabel, safeHref, sourceFolder, systemLabel } from './format.js'
+import { durationMinutes, formatClock, formatDayMonth, formatNoteDate, kindLabel, safeHref, sourceFolder, systemLabel, withNoteTime } from './format.js'
 import { useIsPhone } from './hooks.js'
 import { OriginBadge, activityLabel, originKind } from './parts.jsx'
 import { styles } from './styles.js'
@@ -55,10 +55,10 @@ function useAction() {
   return [state, run]
 }
 
-function metaLine(note, strings, phone) {
+function metaLine(note, strings, phone, locale) {
   const parts = []
   const date = formatNoteDate(note.note_date)
-  if (date) parts.push(phone ? date.replace(/ \d{4}$/, '') : date)
+  if (date) parts.push(withNoteTime(phone ? date.replace(/ \d{4}$/, '') : date, note.note_time, locale))
   const minutes = durationMinutes(note)
   if (minutes != null) parts.push(strings.minutes(minutes))
   if (note.person) parts.push(phone ? note.person : strings.withPerson(note.person))
@@ -159,6 +159,7 @@ function TombstoneBlock({ note, strings, hostName, phone, onKeepCopy, onDeleteFr
  * @param {'auto'|'desktop'|'phone'} [props.layout]
  * @param {number} [props.now]  Epoch ms for relative times (tests).
  * @param {string} [props.timeZone]  IANA zone for clock times; default the viewer's.
+ * @param {string} [props.locale]  BCP 47 tag for the note's time (12 or 24 hour clock); default the viewer's.
  * @param {Partial<import('./strings.js').STRINGS>} [props.strings]
  */
 export function NoteDetailHeader({
@@ -172,6 +173,7 @@ export function NoteDetailHeader({
   layout = 'auto',
   now,
   timeZone,
+  locale,
   strings: stringOverrides,
 }) {
   const strings = useMemo(() => withStrings(stringOverrides), [stringOverrides])
@@ -261,7 +263,7 @@ export function NoteDetailHeader({
         />
       ) : (
         <>
-          <div style={{ ...styles.muted, fontSize: phone ? 13 : 14 }}>{metaLine(note, strings, phone)}</div>
+          <div style={{ ...styles.muted, fontSize: phone ? 13 : 14 }}>{metaLine(note, strings, phone, locale)}</div>
           {syncLine}
         </>
       )}

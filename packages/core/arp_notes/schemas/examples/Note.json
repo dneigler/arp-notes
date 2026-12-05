@@ -10,7 +10,7 @@
   },
   "person": "A. Presenter",
   "note_date": "2026-10-18",
-  "note_time": "16:00",
+  "note_time": null,
   "place": "Studio B",
   "origin": "source",
   "source_system": "obsidian",

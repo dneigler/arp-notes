@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { checkShape } from '../src/api/validate.js'
 import { NoteCard, NoteDetailHeader, NoteRail, NotesList, filtersToParams, groupLinks, partsSummary } from '../src/list/index.js'
 import { EMPTY_FILTERS } from '../src/list/NotesList.jsx'
-import { durationMinutes, formatNoteDate, monthKey, relativeTime } from '../src/list/format.js'
+import { durationMinutes, formatNoteDate, formatNoteDateTime, formatNoteTime, isNoteTime, monthKey, relativeTime } from '../src/list/format.js'
 import { act, cleanup, example, h, mount } from './helpers.js'
 
 afterEach(() => {
@@ -139,6 +139,43 @@ describe('formatting helpers', () => {
     expect(monthKey({ note_date: null, updated_at: '2026-11-02T00:00:00' })).toBe('2026-11')
   })
 
+  it('formats a note_time on the locale clock, never shifted by the viewer zone', () => {
+    expect(formatNoteDateTime('2026-10-18', '16:00', 'en-US')).toBe('Sun 18 Oct 2026, 4:00 PM')
+    expect(formatNoteDateTime('2026-10-18', '16:00', 'en-GB')).toBe('Sun 18 Oct 2026, 16:00')
+    expect(formatNoteDateTime('2026-10-18', '09:05', 'en-US')).toBe('Sun 18 Oct 2026, 9:05 AM')
+    expect(formatNoteDateTime('2026-10-18', '09:05', 'en-GB')).toBe('Sun 18 Oct 2026, 09:05')
+    expect(formatNoteDateTime('2026-10-18', '00:00', 'en-US')).toBe('Sun 18 Oct 2026, 12:00 AM')
+    expect(formatNoteDateTime('2026-10-18', '23:59', 'en-GB')).toBe('Sun 18 Oct 2026, 23:59')
+    expect(formatNoteTime('16:00', 'en-US')).toBe('4:00 PM')
+    expect(formatNoteTime('16:00', 'en-GB')).toBe('16:00')
+  })
+
+  it('formats the time the same in every process zone (it is a wall clock)', () => {
+    const before = process.env.TZ
+    try {
+      for (const tz of ['UTC', 'Pacific/Kiritimati', 'America/Los_Angeles']) {
+        process.env.TZ = tz
+        expect(formatNoteDateTime('2026-10-18', '16:00', 'en-GB')).toBe('Sun 18 Oct 2026, 16:00')
+      }
+    } finally {
+      if (before === undefined) delete process.env.TZ
+      else process.env.TZ = before
+    }
+  })
+
+  it('reads a note without a time exactly as the date alone', () => {
+    expect(formatNoteDateTime('2026-10-18', null)).toBe(formatNoteDate('2026-10-18'))
+    expect(formatNoteDateTime('2026-10-18', undefined)).toBe('Sun 18 Oct 2026')
+    expect(formatNoteDateTime('2026-10-18', '')).toBe('Sun 18 Oct 2026')
+    expect(formatNoteDateTime('2026-10-18', '4:00 PM', 'en-US')).toBe('Sun 18 Oct 2026') // not a note_time
+    expect(formatNoteDateTime(null, '16:00')).toBe('') // a time needs a date
+  })
+
+  it('knows exactly what a note_time is', () => {
+    for (const ok of ['00:00', '09:05', '16:00', '23:59']) expect(isNoteTime(ok), ok).toBe(true)
+    for (const bad of ['16:0', '4:00 PM', '24:00', '16:00:00', '', '12:60', ' 16:00', null, 1600]) expect(isNoteTime(bad), String(bad)).toBe(false)
+  })
+
   it('says how long ago, in the units the mockups use', () => {
     const at = (iso) => relativeTime(iso, NOW)
     expect(at('2026-10-18T14:30:00')).toBe('2 days ago')
@@ -177,6 +214,24 @@ describe('NotesList (Main, ListPhone)', () => {
     expect(t).toContain('Synced 2 days ago')
     expect(q(row, '[data-origin="source"] svg')).not.toBeNull()
     expect(q(row, 'img').getAttribute('src')).toBe('https://notes.example.test/t1.webp')
+  })
+
+  it('shows a note_time beside the date in a row, on the locale clock', () => {
+    const timed = { ...howat, note_time: '16:00' }
+    const row = (props) => text(q(list({ items: [timed], ...props }), 'li[data-note-id="1"]'))
+    expect(row({ locale: 'en-US' })).toContain('Masterclass · Ada Keller · Sun 18 Oct 2026, 4:00 PM · 25 min · One on one meetings/')
+    cleanup()
+    expect(row({ locale: 'en-GB' })).toContain('Masterclass · Ada Keller · Sun 18 Oct 2026, 16:00 · 25 min')
+    cleanup()
+    expect(row({ locale: 'en-GB', layout: 'phone' })).toContain('Masterclass · Ada Keller · 18 Oct, 16:00')
+  })
+
+  it('leaves a row without a time exactly as it was', () => {
+    const plain = text(q(list(), 'li[data-note-id="1"]'))
+    expect(plain).toContain('Masterclass · Ada Keller · Sun 18 Oct 2026 · 25 min · One on one meetings/')
+    cleanup()
+    const nulled = text(q(list({ items: [{ ...howat, note_time: null }] }), 'li[data-note-id="1"]'))
+    expect(nulled).toBe(text(q(list({ items: [howat] }), 'li[data-note-id="1"]')))
   })
 
   it('labels written-here and Claude rows, and the empty import', () => {
@@ -459,6 +514,24 @@ describe('NoteDetailHeader (NoteDesk, NotePhone)', () => {
     expect(text(q(c, '[data-sync-info] a'))).toBe('Open in Obsidian')
     expect(q(c, '[data-sync-info] a').getAttribute('href')).toBe(imported.source_url)
     expect(t).toContain('Edit it there — the next sync updates this copy.')
+  })
+
+  it('shows a note_time beside the date, on the locale clock', () => {
+    const timed = { ...imported, note_time: '16:00' }
+    expect(text(q(header({ note: timed, locale: 'en-US' }), '[data-note-header]'))).toContain('Sun 18 Oct 2026, 4:00 PM · 25 min · with Ada Keller')
+    cleanup()
+    expect(text(q(header({ note: timed, locale: 'en-GB' }), '[data-note-header]'))).toContain('Sun 18 Oct 2026, 16:00 · 25 min · with Ada Keller')
+    cleanup()
+    // The phone line drops the year and keeps the time.
+    expect(text(q(header({ note: timed, locale: 'en-GB', layout: 'phone' }), '[data-note-header]'))).toContain('Sun 18 Oct, 16:00 · 25 min · Ada Keller')
+  })
+
+  it('reads a note without a time exactly as before', () => {
+    const t = text(q(header({ note: { ...imported, note_time: null } }), '[data-note-header]'))
+    expect(t).toContain('Sun 18 Oct 2026 · 25 min · with Ada Keller')
+    expect(t).not.toMatch(/\d:\d\d/)
+    cleanup()
+    expect(text(q(header({ note: imported }), '[data-note-header]'))).toBe(t) // an absent field is a null one
   })
 
   it('offers Review N pick(s) and Export, each only when it can act', () => {
