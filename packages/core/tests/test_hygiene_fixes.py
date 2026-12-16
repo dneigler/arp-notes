@@ -216,6 +216,19 @@ def test_a_token_is_single_use(cfg: HostConfig, host: HostMerge, audit: AuditLog
     assert len(audit.events) == 1
 
 
+def test_two_dry_runs_in_one_second_give_tokens_that_each_apply_once(
+    cfg: HostConfig, host: HostMerge, clock: list[int]
+) -> None:
+    first, second = merge(cfg).confirm_token, merge(cfg).confirm_token  # the clock stands still
+    assert first != second
+
+    for token in (first, second):
+        assert merge(cfg, dry_run=False, confirm_token=token).applied is True
+        expect("token_used", 409, merge, cfg, dry_run=False, confirm_token=token)
+
+    assert len([call for call in host.calls if not call[-1]]) == 2
+
+
 def test_a_token_expires_after_ten_minutes(
     cfg: HostConfig, host: HostMerge, clock: list[int]
 ) -> None:
@@ -233,14 +246,21 @@ def test_a_token_at_the_expiry_second_still_applies(cfg: HostConfig, clock: list
     assert merge(cfg, dry_run=False, confirm_token=token).applied is True
 
 
-@pytest.mark.parametrize("token", ["", "garbage", "12.", ".abc", "x1.abc", "-5.abc"])
+@pytest.mark.parametrize(
+    "token",
+    ["", "garbage", "12.", ".abc", "x1.abc", "-5.abc", "12.abc", "12..abc", "12.abc.", ".ab.cd"],
+)
 def test_a_malformed_token_is_refused(cfg: HostConfig, token: str) -> None:
     expect("invalid_confirm_token", 422, merge, cfg, dry_run=False, confirm_token=token)
 
 
 def test_a_forged_or_edited_token_is_plan_changed(cfg: HostConfig, host: HostMerge) -> None:
-    stamp, _, mac = merge(cfg).confirm_token.partition(".")
-    for token in (f"{stamp}.{'0' * len(mac)}", f"{int(stamp) + 3600}.{mac}"):  # extended TTL too
+    stamp, nonce, mac = merge(cfg).confirm_token.split(".")
+    for token in (
+        f"{stamp}.{nonce}.{'0' * len(mac)}",
+        f"{stamp}.{'0' * len(nonce)}.{mac}",  # another nonce, so not the signed token
+        f"{int(stamp) + 3600}.{nonce}.{mac}",  # extended TTL
+    ):
         expect("plan_changed", 409, merge, cfg, dry_run=False, confirm_token=token)
     assert all(call[-1] for call in host.calls)
 

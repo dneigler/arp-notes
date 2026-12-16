@@ -4,7 +4,9 @@ Owner: H1b (ga-mxal.31).
 
 Both writes follow one protocol. A call without a `confirm_token` is always a dry run: it returns
 the plan and a token. Applying means sending that token back. The token is
-HMAC(signer secret, expiry + user_id + canonical plan JSON), good for 10 minutes and for one use.
+HMAC(signer secret, expiry + nonce + user_id + canonical plan JSON), good for 10 minutes and for one
+use. The random nonce gives every dry run its own token, so two dry runs of one plan in the same
+second can each be applied once.
 Applying re-plans against the current state first and refuses with 409 `plan_changed` when the
 plan is not the one the token was issued for, so a client LLM can only apply what the user saw.
 
@@ -19,6 +21,7 @@ import hashlib
 import hmac
 import json
 import logging
+import secrets
 import threading
 import time
 from collections.abc import Callable
@@ -125,25 +128,27 @@ def _canonical(plan: Any) -> str:
     return json.dumps(plan, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
 
 
-def _mac(cfg: HostConfig, user_id: str, expires: int, plan: Any) -> str:
+def _mac(cfg: HostConfig, user_id: str, expires: int, nonce: str, plan: Any) -> str:
     secret = cfg.signer.secret
     key = secret.encode() if isinstance(secret, str) else secret
-    message = f"{expires}\n{user_id}\n{_canonical(plan)}".encode()
+    message = f"{expires}\n{nonce}\n{user_id}\n{_canonical(plan)}".encode()
     return hmac.new(key, message, hashlib.sha256).hexdigest()
 
 
 def issue_token(cfg: HostConfig, user_id: str, plan: Any) -> tuple[str, str]:
     """-> (confirm_token, expires_at as ISO-8601 UTC)."""
     expires = _now() + TOKEN_TTL_S
-    token = f"{expires}.{_mac(cfg, user_id, expires, plan)}"
+    nonce = secrets.token_hex(16)
+    token = f"{expires}.{nonce}.{_mac(cfg, user_id, expires, nonce, plan)}"
     return token, datetime.fromtimestamp(expires, UTC).strftime("%Y-%m-%dT%H:%M:%S")
 
 
 def consume_token(cfg: HostConfig, user_id: str, token: str, plan: Any) -> None:
     """Accept `token` for `plan` once. Raises InvalidConfirmToken, TokenExpired, TokenUsed,
     PlanChanged."""
-    stamp, _, mac = token.partition(".")
-    if not (stamp.isascii() and stamp.isdigit() and mac):
+    stamp, _, rest = token.partition(".")
+    nonce, _, mac = rest.partition(".")
+    if not (stamp.isascii() and stamp.isdigit() and nonce and mac):
         raise InvalidConfirmToken("confirm_token is not one this server issued; run a dry run")
     expires = int(stamp)
     now = _now()
@@ -155,7 +160,7 @@ def consume_token(cfg: HostConfig, user_id: str, token: str, plan: Any) -> None:
                 del _used[old]
         if token in _used:
             raise TokenUsed("that confirm_token was already used; run the dry run again")
-        if not hmac.compare_digest(mac, _mac(cfg, user_id, expires, plan)):
+        if not hmac.compare_digest(mac, _mac(cfg, user_id, expires, nonce, plan)):
             raise PlanChanged("the plan changed since the dry run; run the dry run again")
         _used[token] = expires
 
