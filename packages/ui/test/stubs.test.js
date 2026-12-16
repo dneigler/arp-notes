@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import * as ui from '../src/index.js'
 
@@ -18,5 +19,17 @@ describe('src/index.js re-exports every area', () => {
       expect(typeof ui[name]).toBe('function')
     }
     expect(() => ui.livePreview()).not.toThrow()
+  })
+})
+
+describe('what a host installs', () => {
+  it('the package entry exports NoteMetaFields and formatNoteDateTime', () => {
+    expect(typeof ui.NoteMetaFields).toBe('function')
+    expect(ui.formatNoteDateTime('2026-10-18', '16:00', 'en-GB')).toBe('Sun 18 Oct 2026, 16:00')
+  })
+
+  it('packing builds dist/ first (v0.2.0 shipped a tarball without it)', () => {
+    const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+    expect(pkg.scripts.prepack).toBe('vite build')
   })
 })

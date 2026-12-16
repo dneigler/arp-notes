@@ -36,8 +36,9 @@ uvx --from "arp-notes @ git+https://github.com/dneigler/arp-notes@v0.1.0#subdire
 
 UI package. Plain npm cannot install a subdirectory of a git repository, so the release lane
 attaches the packed tarball (`npm pack --workspace packages/ui`) to the GitHub release and hosts
-install that. The release lane verifies both installers in clean directories before announcing the
-tag:
+install that. The package's `prepack` script builds `dist/` first; still check that
+`tar -tzf <tarball>` lists `package/dist/index.js` before attaching it. The release lane verifies
+both installers in clean directories, importing the installed package, before announcing the tag:
 
 ```bash
 npm install https://github.com/dneigler/arp-notes/releases/download/v0.1.0/arpinator-notes-ui-0.1.0.tgz

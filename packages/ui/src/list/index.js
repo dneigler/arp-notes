@@ -5,4 +5,5 @@ export { NotesList, EMPTY_FILTERS, DEFAULT_KINDS, filtersToParams } from './Note
 export { NoteCard, NOTE_CARD_VARIANTS } from './NoteCard.jsx'
 export { NoteDetailHeader } from './NoteDetailHeader.jsx'
 export { NoteRail, groupLinks, partsSummary, propertyRows, DEFAULT_ENTITY_GROUPS } from './NoteRail.jsx'
+export { formatNoteDateTime } from './format.js'
 export { STRINGS as LIST_STRINGS } from './strings.js'
