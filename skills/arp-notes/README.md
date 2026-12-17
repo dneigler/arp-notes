@@ -14,7 +14,7 @@ capabilities → scan → pick → sync → review (cached proposal) → confirm
 Claude Code, for every project (replace the tag with the one you want):
 
 ```bash
-mkdir -p ~/.claude/skills && curl -fsSL https://github.com/dneigler/arp-notes/archive/refs/tags/v0.1.0.tar.gz | tar -xz --strip-components=2 -C ~/.claude/skills arp-notes-0.1.0/skills/arp-notes
+mkdir -p ~/.claude/skills && curl -fsSL https://github.com/dneigler/arp-notes/archive/refs/tags/v0.2.3.tar.gz | tar -xz --strip-components=2 -C ~/.claude/skills arp-notes-0.2.3/skills/arp-notes
 ```
 
 For one project, use `.claude/skills` in the project instead of `~/.claude/skills`.
@@ -28,7 +28,8 @@ You also need:
 
 1. **uv**, which gives the skill `uvx` (it runs the CLI with no install step), or the CLI itself on
    PATH. `scripts/arp-notes` picks whichever exists; set `ARP_NOTES_REF` to use another tag or
-   branch.
+   branch. A CLI already on PATH is used whatever its version, so upgrade it when the app moves to
+   a newer release.
 2. **An app registered once**: `scripts/arp-notes login --app pt --url https://practicetracker.arpinator.com`
    (a Practice Tracker API token from Profile → API Tokens, read from `ARP_NOTES_TOKEN` or a
    prompt, stored in your keyring, never in a file).

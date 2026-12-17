@@ -19,7 +19,10 @@ repository.
 1. Wait for green CI on the final `main` tip. Never tag a cancelled or in-progress run.
 2. Set the versions in one commit. Python uses PEP 440 and npm uses semver, so `v0.1.0-rc.1` is
    `0.1.0rc1` in `packages/{core,cli,conformance}/pyproject.toml` and `__version__`, and
-   `0.1.0-rc.1` in `packages/ui/package.json`. A final release is `0.1.0` in both.
+   `0.1.0-rc.1` in `packages/ui/package.json`. A final release is `0.1.0` in both. In the same
+   commit, move the skill to the new tag: `ARP_NOTES_REF`'s default in
+   `skills/arp-notes/scripts/arp-notes` and the install line in its README
+   (`skills/arp-notes/tests/test_skill.py` fails when they lag).
 3. `uv run pytest`, `npm test` and `npm run test:e2e` pass locally.
 4. `git tag v0.1.0-rc.1 && git push origin v0.1.0-rc.1`.
 5. Confirm the install lines below from a clean directory, using the new tag.

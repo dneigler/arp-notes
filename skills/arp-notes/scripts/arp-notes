@@ -5,7 +5,7 @@
 # shipped with). ARP_NOTES_REPO overrides the repository URL.
 set -eu
 
-REF="${ARP_NOTES_REF:-v0.1.0}"
+REF="${ARP_NOTES_REF:-v0.2.3}"
 REPO="${ARP_NOTES_REPO:-https://github.com/dneigler/arp-notes}"
 
 if command -v arp-notes >/dev/null 2>&1; then

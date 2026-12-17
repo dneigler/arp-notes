@@ -18,6 +18,7 @@ from typing import get_args
 
 import pytest
 from arp_notes import mcp, models
+from arp_notes_cli import __version__
 from arp_notes_cli.main import build_parser
 from pydantic import BaseModel
 
@@ -302,9 +303,15 @@ def test_wrapper_falls_back_to_uvx_at_the_pinned_tag(tmp_path: Path) -> None:
     assert result.returncode == 0
     assert result.stdout.strip() == (
         f"{tmp_path}/uvx-ran:--from arp-notes @ "
-        "git+https://github.com/dneigler/arp-notes@v0.1.0#subdirectory=packages/cli "
+        f"git+https://github.com/dneigler/arp-notes@v{__version__}#subdirectory=packages/cli "
         "arp-notes status --app pt"
     )
+
+
+def test_the_skill_install_line_names_this_release() -> None:
+    readme = _text(SKILL_DIR / "README.md")
+    assert f"refs/tags/v{__version__}.tar.gz" in readme
+    assert f"arp-notes-{__version__}/skills/arp-notes" in readme
 
 
 def test_wrapper_ref_and_repo_can_be_overridden(tmp_path: Path) -> None:
