@@ -234,7 +234,9 @@ def upsert(
 
     - `created`: no note has the triple. `updated`: the content_hash differs (or a tombstoned
       note came back). `unchanged`: same hash; the path, URL and last_synced_at still follow the
-      source, so a rename keeps the id and updates source_path/source_url.
+      source, so a rename keeps the id and updates source_path/source_url. The hash does not cover
+      `note_time`, so a supplied time is stored on `unchanged` too, with the note_date sent beside
+      it; updated_at advances only when one of the two differs from what was stored.
     - On update title, body, frontmatter, URL and attachments are replaced. kind, person,
       note_date, note_time and place change only when the request supplies them (a user may have
       edited them in the app). A `note_time` needs a date, sent or already stored (K§14): without
@@ -336,11 +338,27 @@ def upsert(
                 links_orphaned = _revalidate_links(cfg, note_id, body.body_md)
             else:
                 outcome = "unchanged"
+                # note_time is not in the hash, so it can change on its own. Its date goes with
+                # it: the stored note may have none. A date sent without a time stays ignored.
+                date = body.note_date if body.note_time is not None else None
                 cfg.db.run(
                     "UPDATE notes SET source_path = %s, source_url = %s,"
                     " source_modified_at = COALESCE(%s, source_modified_at),"
+                    " updated_at = CASE WHEN note_date IS DISTINCT FROM COALESCE(%s, note_date)"
+                    " OR note_time IS DISTINCT FROM COALESCE(%s, note_time)"
+                    " THEN CURRENT_TIMESTAMP ELSE updated_at END,"
+                    " note_date = COALESCE(%s, note_date), note_time = COALESCE(%s, note_time),"
                     " last_synced_at = CURRENT_TIMESTAMP WHERE id = %s",
-                    [body.source_path, body.source_url, body.source_modified_at, note_id],
+                    [
+                        body.source_path,
+                        body.source_url,
+                        body.source_modified_at,
+                        date,
+                        body.note_time,
+                        date,
+                        body.note_time,
+                        note_id,
+                    ],
                 )
         _sync_attachments(cfg, note_id, wanted, blob_ids)
 

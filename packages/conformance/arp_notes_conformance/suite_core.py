@@ -388,6 +388,16 @@ def note_time_imported_note(h: Harness) -> None:
     h.call("POST", "/notes/sync/upsert", shape="UpsertResult", json=named)
     same(h.get_note(note_id)["note_time"], "17:30", "note_time after an upsert that names one")
 
+    # The content hash covers the Markdown only, so the time can change while the hash does not.
+    retimed = named | {"note_time": "18:45"}
+    result = h.call("POST", "/notes/sync/upsert", shape="UpsertResult", json=retimed)
+    same(result["outcome"], "unchanged", "same-hash upsert with a new time")
+    same(h.get_note(note_id)["note_time"], "18:45", "note_time after a same-hash upsert")
+    for label, untimed in (("omits", {}), ("nulls", {"note_time": None})):
+        body = {k: v for k, v in named.items() if k != "note_time"} | untimed
+        h.call("POST", "/notes/sync/upsert", shape="UpsertResult", json=body)
+        same(h.get_note(note_id)["note_time"], "18:45", f"after a same-hash upsert that {label} it")
+
     dateless = h.upsert_body(doc, label="dateless", note_time="16:00")
     dateless.pop("note_date", None)
     h.fails("POST", "/notes/sync/upsert", 422, "note_time_needs_date", json=dateless)

@@ -297,6 +297,54 @@ def test_upsert_without_a_time_keeps_it_and_one_with_a_time_sets_it(
     assert row(notes_db, note_id)["note_time"] == "17:30"
 
 
+@pytest.mark.parametrize("stored", [None, "16:00"], ids=["first_time", "correction"])
+def test_a_same_hash_upsert_stores_the_time_it_names(
+    notes_cfg: HostConfig, notes_db: FakeDb, stored: str | None
+) -> None:
+    first = sync.upsert(
+        notes_cfg, USER, upsert_body("d1", note_date="2026-12-05", note_time=stored)
+    )
+    notes_db.run("UPDATE notes SET updated_at = '2026-01-01'")
+    body = upsert_body("d1", note_time="17:30")
+    result = sync.upsert(notes_cfg, USER, body)
+    assert result.outcome == "unchanged"
+    got = repo.get_note(notes_cfg, USER, first.note_id)
+    assert (got.note_date, got.note_time) == ("2026-12-05", "17:30")
+    moved = row(notes_db, first.note_id)["updated_at"]
+    assert moved.year > 2026 or moved.month > 1
+    # Sending it again writes nothing new.
+    assert sync.upsert(notes_cfg, USER, body).outcome == "unchanged"
+    assert row(notes_db, first.note_id)["updated_at"] == moved
+
+
+@pytest.mark.parametrize("sent", [{}, {"note_time": None}], ids=["omitted", "null"])
+def test_a_same_hash_upsert_without_a_time_keeps_it(
+    notes_cfg: HostConfig, notes_db: FakeDb, sent: dict[str, Any]
+) -> None:
+    first = sync.upsert(
+        notes_cfg, USER, upsert_body("d1", note_date="2026-12-05", note_time="16:00")
+    )
+    before = row(notes_db, first.note_id)["updated_at"]
+    assert sync.upsert(notes_cfg, USER, upsert_body("d1", **sent)).outcome == "unchanged"
+    stored = row(notes_db, first.note_id)
+    assert (stored["note_date"], stored["note_time"]) == ("2026-12-05", "16:00")
+    assert stored["updated_at"] == before
+
+
+def test_a_same_hash_upsert_stores_the_date_that_comes_with_the_time(
+    notes_cfg: HostConfig, notes_db: FakeDb
+) -> None:
+    first = sync.upsert(notes_cfg, USER, upsert_body("d1"))  # a note with no date
+    with pytest.raises(repo.NoteTimeNeedsDate):
+        sync.upsert(notes_cfg, USER, upsert_body("d1", note_time="16:00"))
+    result = sync.upsert(
+        notes_cfg, USER, upsert_body("d1", note_date="2026-12-05", note_time="16:00")
+    )
+    assert result.outcome == "unchanged"
+    stored = row(notes_db, first.note_id)
+    assert (stored["note_date"], stored["note_time"]) == ("2026-12-05", "16:00")
+
+
 def test_upsert_with_a_time_and_no_date_anywhere_is_refused_and_writes_nothing(
     notes_cfg: HostConfig, notes_db: FakeDb
 ) -> None:
