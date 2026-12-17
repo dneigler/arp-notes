@@ -472,6 +472,52 @@ describe('NoteCard (DayDesk, DayPhone, TodayDesk)', () => {
     expect(q(c, 'img')).toBeNull()
   })
 
+  const route = (type, id) => `/${type}/${id}`
+
+  for (const layout of ['desktop', 'phone']) {
+    const shown = layout === 'phone' ? 2 : 3
+
+    it(`links the Today card labels without nesting anchors (${layout})`, () => {
+      const c = card({ variant: 'today', layout, hrefForEntity: route })
+      const root = q(c, '[data-note-card=today]')
+      expect(qa(root, 'a a').length).toBe(0)
+      const chips = qa(root, '[data-entity-type]')
+      expect(chips.map((a) => a.tagName)).toEqual(Array(shown).fill('A'))
+      expect(chips.map((a) => a.getAttribute('href'))).toEqual(howat.top_links.slice(0, shown).map((l) => route(l.entity_type, l.entity_id)))
+      expect(chips.map((a) => a.style.zIndex)).toEqual(Array(shown).fill('1'))
+      // The title is the note link, stretched over the positioned card.
+      const title = q(root, 'a[href="/notes/1"]')
+      expect(text(title)).toBe('2026-10-18 Ada Keller')
+      expect(q(title, '[data-stretch]').style.position).toBe('absolute')
+      expect(title.parentElement.closest('[style*="position: relative"]')).not.toBeNull()
+      expect(title.parentElement.closest('a')).toBeNull()
+      expect(text(root).includes('+12')).toBe(true)
+    })
+
+    it(`leaves an unrouted Today label as text beside the routed ones (${layout})`, () => {
+      const [first] = howat.top_links
+      const c = card({ variant: 'today', layout, hrefForEntity: (type, id) => (id === first.entity_id ? route(type, id) : undefined) })
+      const chips = qa(c, '[data-entity-type]')
+      expect(chips.map((el) => el.tagName)).toEqual(['A', ...Array(shown - 1).fill('SPAN')])
+      expect(chips.slice(1).map((el) => el.style.zIndex)).toEqual(Array(shown - 1).fill(''))
+    })
+
+    it(`keeps the single-link Today card when no label resolves (${layout})`, () => {
+      const plain = card({ variant: 'today', layout })
+      const c = card({ variant: 'today', layout, hrefForEntity: () => undefined })
+      expect(q(c, '[data-note-card=today]').innerHTML).toBe(q(plain, '[data-note-card=today]').innerHTML)
+      expect(qa(c, 'a').length).toBe(1)
+      expect(q(c, '[data-entity-type]')).toBeNull()
+    })
+  }
+
+  it('links the Today labels of a card that has no note route', () => {
+    const c = card({ variant: 'today', hrefForNote: undefined, hrefForEntity: route })
+    expect(qa(c, 'a').length).toBe(3)
+    expect(q(c, '[data-stretch]')).toBeNull()
+    expect(text(q(c, '[data-note-card=today]'))).toContain('2026-10-18 Ada Keller')
+  })
+
   it('draws a feed card without images and with the activity phrase', () => {
     const c = card({ variant: 'feed' })
     const root = q(c, '[data-note-card=feed]')

@@ -83,8 +83,9 @@ export function activityLabel(note, strings, now) {
   return ago ? strings.edited(ago) : ''
 }
 
-/** A link chip: an anchor when the host can route the entity, otherwise the same chip as plain text. */
-export function EntityChip({ entityType, entityId, label, hrefForEntity, children }) {
+/** A link chip: an anchor when the host can route the entity, otherwise the same chip as plain text.
+ * `linkStyle` is added to the anchor only. */
+export function EntityChip({ entityType, entityId, label, hrefForEntity, linkStyle, children }) {
   const href = hrefForEntity ? hrefForEntity(entityType, entityId) : null
   const content = children ?? label
   if (!href) {
@@ -95,7 +96,7 @@ export function EntityChip({ entityType, entityId, label, hrefForEntity, childre
     )
   }
   return (
-    <a href={href} style={styles.chip} data-entity-type={entityType} data-entity-id={String(entityId)}>
+    <a href={href} style={linkStyle ? { ...styles.chip, ...linkStyle } : styles.chip} data-entity-type={entityType} data-entity-id={String(entityId)}>
       {content}
     </a>
   )

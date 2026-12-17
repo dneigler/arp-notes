@@ -111,13 +111,47 @@ function TitleLink({ summary, href, size }) {
   )
 }
 
-/** The Dashboard "Today" strip. Wide: image mosaic beside the text. Narrow: a compact tile card. */
+/** A Today title when the card holds entity links: the note link, stretched over the positioned card. */
+function StretchedTitle({ title, href, style }) {
+  if (!href) return <span style={style}>{title}</span>
+  return (
+    <a href={href} style={{ ...style, color: 'var(--arpn-fg)', textDecoration: 'none', display: 'flex', alignItems: 'center' }}>
+      {title}
+      <span aria-hidden="true" style={{ position: 'absolute', inset: 0 }} data-stretch="" />
+    </a>
+  )
+}
+
+// Above the stretched note link, so a click on an entity reaches the entity.
+const ABOVE_STRETCH = { position: 'relative', zIndex: 1 }
+
+/**
+ * The Dashboard "Today" strip. Wide: image mosaic beside the text. Narrow: a compact tile card.
+ * The whole card is the note link, unless a shown label has its own route: then the card is not an
+ * anchor (no nested links), the title link is stretched over it and each routed label is a link.
+ */
 function TodayCard({ rootRef, summary, images, total, href, hrefForEntity, strings, onAttachmentExpired, phone, rootProps }) {
-  const labels = (summary.top_links ?? []).map((l) => l.entity_label)
+  const shownLinks = (summary.top_links ?? []).slice(0, phone ? 2 : 3)
+  const labels = shownLinks.map((l) => l.entity_label)
+  const linked = Boolean(hrefForEntity) && shownLinks.some((l) => hrefForEntity(l.entity_type, l.entity_id))
+  const chips = linked
+    ? shownLinks.map((l) => (
+        <EntityChip
+          key={`${l.entity_type}/${l.entity_id}`}
+          entityType={l.entity_type}
+          entityId={l.entity_id}
+          label={l.entity_label}
+          hrefForEntity={hrefForEntity}
+          linkStyle={ABOVE_STRETCH}
+        />
+      ))
+    : null
   const n = summary.review_pending ?? 0
   const cardStyle = { ...styles.card, display: 'flex', textDecoration: 'none', color: 'var(--arpn-fg)', borderColor: 'var(--arpn-chip-bd)' }
-  const Wrapper = href ? 'a' : 'div'
-  const wrapperProps = href ? { href } : {}
+  const Wrapper = href && !linked ? 'a' : 'div'
+  const wrapperProps = href && !linked ? { href } : {}
+  if (linked) cardStyle.position = 'relative'
+  const chipRow = { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }
   const badges = (
     <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignSelf: 'flex-start' }}>
       {phone ? null : <OriginBadge note={summary} strings={strings} short />}
@@ -125,9 +159,8 @@ function TodayCard({ rootRef, summary, images, total, href, hrefForEntity, strin
     </span>
   )
   if (phone) {
-    const topNames = labels.slice(0, 2)
-    const more = Math.max(0, (summary.link_count ?? 0) - topNames.length)
-    const sub = [total ? strings.images(total) : '', topNames.length ? `${topNames.join(', ')}${more ? ` +${more}` : ''}` : '']
+    const more = Math.max(0, (summary.link_count ?? 0) - labels.length)
+    const sub = [total ? strings.images(total) : '', labels.length ? `${labels.join(', ')}${more ? ` +${more}` : ''}` : '']
       .filter(Boolean)
       .join(' · ')
     return (
@@ -137,8 +170,20 @@ function TodayCard({ rootRef, summary, images, total, href, hrefForEntity, strin
             <Tile size={28} radius={10} />
             <span style={{ ...styles.muted, fontSize: 12, fontWeight: 700, letterSpacing: '.04em', textTransform: 'uppercase' }}>{kindLabel(summary.kind)}</span>
           </span>
-          <span style={{ fontWeight: 600, fontSize: 15 }}>{summary.title}</span>
-          {sub ? <span style={{ ...styles.muted, fontSize: 13 }}>{sub}</span> : null}
+          {linked ? (
+            <StretchedTitle title={summary.title} href={href} style={{ fontWeight: 600, fontSize: 15 }} />
+          ) : (
+            <span style={{ fontWeight: 600, fontSize: 15 }}>{summary.title}</span>
+          )}
+          {linked ? (
+            <span style={{ ...chipRow, ...styles.muted, fontSize: 13 }}>
+              {total ? <span>{strings.images(total)}</span> : null}
+              {chips}
+              {more ? <span>+{more}</span> : null}
+            </span>
+          ) : sub ? (
+            <span style={{ ...styles.muted, fontSize: 13 }}>{sub}</span>
+          ) : null}
           {n > 0 ? badges : null}
         </Wrapper>
       </article>
@@ -154,8 +199,16 @@ function TodayCard({ rootRef, summary, images, total, href, hrefForEntity, strin
         ) : null}
         <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
           <span style={{ ...styles.muted, fontSize: 12, fontWeight: 700, letterSpacing: '.04em', textTransform: 'uppercase' }}>{strings.noteKindSuffix(kindLabel(summary.kind))}</span>
-          <span style={{ fontSize: 16, fontWeight: 600, overflowWrap: 'anywhere' }}>{summary.title}</span>
-          {labels.length ? <span style={{ ...styles.muted, fontSize: 13 }}>{labels.slice(0, 3).join(' · ')}</span> : null}
+          {linked ? (
+            <StretchedTitle title={summary.title} href={href} style={{ fontSize: 16, fontWeight: 600, overflowWrap: 'anywhere' }} />
+          ) : (
+            <span style={{ fontSize: 16, fontWeight: 600, overflowWrap: 'anywhere' }}>{summary.title}</span>
+          )}
+          {linked ? (
+            <span style={chipRow}>{chips}</span>
+          ) : labels.length ? (
+            <span style={{ ...styles.muted, fontSize: 13 }}>{labels.join(' · ')}</span>
+          ) : null}
           {badges}
         </span>
       </Wrapper>
@@ -171,7 +224,7 @@ function TodayCard({ rootRef, summary, images, total, href, hrefForEntity, strin
  * @param {number} [props.imageCount]  Total images when more than `images` are passed; default summary.attachment_count.
  * @param {'day'|'today'|'feed'} [props.variant]
  * @param {(id: number, anchor?: string) => string|undefined} [props.hrefForNote]
- * @param {(entityType: string, entityId: number) => string|undefined} [props.hrefForEntity]  Makes the link chips anchors.
+ * @param {(entityType: string, entityId: number) => string|undefined} [props.hrefForEntity]  Makes the link chips (and the Today card's labels) anchors.
  * @param {import('react').ReactNode} [props.footer]  Replaces the default footer line ('Synced 11:05 · 3 action items added to backlog').
  * @param {(summary: import('../api/types.js').NoteSummary) => void} [props.onReview]  Makes the 'N to review' badge a button.
  * @param {() => void} [props.onAttachmentExpired]  An image failed to load (its signed URL expired, K§8): re-fetch the note.

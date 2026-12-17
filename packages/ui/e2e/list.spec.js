@@ -112,3 +112,17 @@ test('chips and rows fit in the 390px phone list', async ({ page }) => {
   })
   expect(overflow).toEqual([])
 })
+
+// jsdom has no layout: check in a browser that the labels sit above the stretched note link.
+for (const scene of ['today-desk', 'today-phone']) {
+  test(`${scene}: a click reaches the entity on a label and the note everywhere else`, async ({ page }) => {
+    await openScene(page, scene, THEMES[0])
+    const card = page.locator('[data-note-card=today]')
+    await card.locator('a[data-entity-type]').first().click()
+    await expect.poll(() => new URL(page.url()).hash).toMatch(/^#\/[a-z]+\/\d+$/)
+    await openScene(page, scene, THEMES[0])
+    const box = await card.boundingBox()
+    await page.mouse.click(box.x + box.width - 8, box.y + box.height - 8)
+    await expect.poll(() => new URL(page.url()).hash).toMatch(/^#\/notes\/\d+$/)
+  })
+}
