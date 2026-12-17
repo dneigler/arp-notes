@@ -119,6 +119,10 @@ Title, `note_date`, `person` and `kind` come from the note (frontmatter `title`,
 after `Attendees::`, `presenter` or `author`; `--kind`, else guessed from the title and tags). The
 `frontmatter` sent is a lenient read of the block with every value kept as a string.
 
+The host stores any `kind`, `person` or `note_date` it is sent, over what was edited in the app.
+So for bytes it already holds, `sync` sends one only when a rename changed it (a new date in the
+filename); `--kind` is always sent.
+
 Prints `{synced: [{path, note_id, outcome, uploaded: [sha256]}], errors: []}` and exits 1 if any
 note failed (the rest are still synced). Additive keys appear only when relevant: `workspace`,
 `renamed_from`, `unresolved_embeds`, `verified`, and a top-level `warnings`. `outcome` is the

@@ -234,13 +234,14 @@ def upsert(
 
     - `created`: no note has the triple. `updated`: the content_hash differs (or a tombstoned
       note came back). `unchanged`: same hash; the path, URL and last_synced_at still follow the
-      source, so a rename keeps the id and updates source_path/source_url. The hash does not cover
-      `note_time`, so a supplied time is stored on `unchanged` too, with the note_date sent beside
-      it; updated_at advances only when one of the two differs from what was stored.
-    - On update title, body, frontmatter, URL and attachments are replaced. kind, person,
-      note_date, note_time and place change only when the request supplies them (a user may have
-      edited them in the app). A `note_time` needs a date, sent or already stored (K§14): without
-      one the upsert raises NoteTimeNeedsDate (422) and writes nothing.
+      source, so a rename keeps the id and updates source_path/source_url.
+    - On update title, body, frontmatter, URL and attachments are replaced.
+    - kind, person, note_date, note_time and place change only when the request supplies them (a
+      user may have edited them in the app). The hash does not cover them, so a supplied value is
+      stored on `unchanged` too; updated_at then advances only if a value differs from what was
+      stored. A client must therefore not repeat a value the source has not changed.
+    - A `note_time` needs a date, sent or already stored (K§14): without one the upsert raises
+      NoteTimeNeedsDate (422) and writes nothing.
     - Attachments whose sha256 has no blob yet are returned in `missing_attachments`; upload them
       and upsert again. The attachment rows are reconciled on every call, `unchanged` included.
     - Links whose anchor left the body become 'orphaned' (never deleted) and are counted in
@@ -338,25 +339,26 @@ def upsert(
                 links_orphaned = _revalidate_links(cfg, note_id, body.body_md)
             else:
                 outcome = "unchanged"
-                # note_time is not in the hash, so it can change on its own. Its date goes with
-                # it: the stored note may have none. A date sent without a time stays ignored.
-                date = body.note_date if body.note_time is not None else None
+                # The hash covers the Markdown only: these fields can change on their own.
+                fields = [body.kind, body.person, body.note_date, body.note_time, body.place]
                 cfg.db.run(
                     "UPDATE notes SET source_path = %s, source_url = %s,"
                     " source_modified_at = COALESCE(%s, source_modified_at),"
-                    " updated_at = CASE WHEN note_date IS DISTINCT FROM COALESCE(%s, note_date)"
-                    " OR note_time IS DISTINCT FROM COALESCE(%s, note_time)"
+                    # SET reads the old row, so this compares before the assignments below.
+                    " updated_at = CASE WHEN ROW(kind, person, note_date, note_time, place)"
+                    " IS DISTINCT FROM ROW(COALESCE(%s, kind), COALESCE(%s, person),"
+                    " COALESCE(%s, note_date), COALESCE(%s, note_time), COALESCE(%s, place))"
                     " THEN CURRENT_TIMESTAMP ELSE updated_at END,"
+                    " kind = COALESCE(%s, kind), person = COALESCE(%s, person),"
                     " note_date = COALESCE(%s, note_date), note_time = COALESCE(%s, note_time),"
+                    " place = COALESCE(%s, place),"
                     " last_synced_at = CURRENT_TIMESTAMP WHERE id = %s",
                     [
                         body.source_path,
                         body.source_url,
                         body.source_modified_at,
-                        date,
-                        body.note_time,
-                        date,
-                        body.note_time,
+                        *fields,
+                        *fields,
                         note_id,
                     ],
                 )

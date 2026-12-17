@@ -32,8 +32,9 @@ _TOMBSTONE_BODY = _schema("tombstone_body.json")
 _TOMBSTONE_RESULT = _schema("tombstone_result.json")
 
 
-def _without_mtime(payload: dict[str, Any]) -> dict[str, Any]:
-    return {k: v for k, v in payload.items() if k != "source_modified_at"}
+def _outcome_fields(payload: dict[str, Any]) -> dict[str, Any]:
+    ignored = {"source_modified_at", "kind", "person", "note_date"}
+    return {k: v for k, v in payload.items() if k not in ignored}
 
 
 class FakeHost:
@@ -174,9 +175,10 @@ class FakeHost:
                 "missing_attachments": [],
             }
         else:
-            # as in the core, a new mtime alone is not a change (a pulled file is written later)
+            # as in the core, neither a new mtime (a pulled file is written later) nor the
+            # fields beside the Markdown make a note "updated"
             same = (
-                _without_mtime(known["payload"]) == _without_mtime(payload)
+                _outcome_fields(known["payload"]) == _outcome_fields(payload)
                 and not known["deleted_at"]
             )
             known["payload"], known["deleted_at"] = payload, None

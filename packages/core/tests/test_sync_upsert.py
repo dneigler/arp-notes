@@ -127,6 +127,51 @@ def test_the_same_upsert_twice_is_unchanged(
     assert after_upsert_calls == [(first.note_id, "created")]
 
 
+CORRECTIONS: dict[str, Any] = {
+    "kind": "lecture",
+    "person": "Ann",
+    "note_date": "2026-12-06",
+    "place": "London",
+}
+STORED: dict[str, Any] = {
+    "kind": "masterclass",
+    "person": "Roy",
+    "note_date": "2026-12-05",
+    "place": "Paris",
+}
+
+
+@pytest.mark.parametrize("name", list(CORRECTIONS))
+def test_a_same_hash_upsert_stores_the_field_it_names(
+    notes_cfg: HostConfig, notes_db: FakeDb, fake_hooks: FakeHooks, name: str
+) -> None:
+    first = sync.upsert(notes_cfg, USER, upsert_body("d1", **STORED))
+    notes_db.run("UPDATE notes SET updated_at = '2026-01-01'")
+    fake_hooks.events.clear()
+    body = upsert_body("d1", **{name: CORRECTIONS[name]})
+    assert sync.upsert(notes_cfg, USER, body).outcome == "unchanged"
+    row = note_row(notes_db, first.note_id)
+    assert {k: str(row[k]) for k in STORED} == STORED | {name: CORRECTIONS[name]}
+    moved = row["updated_at"]
+    assert (moved.year, moved.month) != (2026, 1)
+    # Sending it again changes nothing, and neither outcome is news.
+    assert sync.upsert(notes_cfg, USER, body).outcome == "unchanged"
+    assert note_row(notes_db, first.note_id)["updated_at"] == moved
+    assert fake_hooks.events == []
+
+
+@pytest.mark.parametrize("sent", [{}, dict.fromkeys(STORED)], ids=["omitted", "null"])
+def test_a_same_hash_upsert_keeps_what_it_does_not_name(
+    notes_cfg: HostConfig, notes_db: FakeDb, sent: dict[str, Any]
+) -> None:
+    first = sync.upsert(notes_cfg, USER, upsert_body("d1", **STORED))
+    before = note_row(notes_db, first.note_id)["updated_at"]
+    assert sync.upsert(notes_cfg, USER, upsert_body("d1", **sent)).outcome == "unchanged"
+    row = note_row(notes_db, first.note_id)
+    assert {k: str(row[k]) for k in STORED} == STORED
+    assert row["updated_at"] == before
+
+
 def test_a_changed_hash_updates_in_place(
     notes_cfg: HostConfig, notes_db: FakeDb, fake_hooks: FakeHooks, after_upsert_calls: list[Any]
 ) -> None:

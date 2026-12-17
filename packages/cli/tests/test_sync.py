@@ -352,6 +352,56 @@ def test_kind_flag_overrides_the_guess(
     assert host.upserts[0]["kind"] == "masterclass"
 
 
+DERIVED = ("kind", "person", "note_date")
+
+
+@pytest.mark.parametrize("extra", [[], ["--kind", "masterclass"]], ids=["guessed", "kind_flag"])
+def test_a_resync_of_the_same_bytes_does_not_repeat_derived_values(
+    tmp_path: Path,
+    config_home: Path,
+    host: FakeHost,
+    capsys: pytest.CaptureFixture[str],
+    extra: list[str],
+) -> None:
+    # The host stores what it is sent, so a repeated guess would undo an edit made in the app.
+    vault, _ = _vault_with_note(tmp_path)
+    _sync(str(vault / "Masterclasses"), capsys=capsys)
+
+    _sync(str(vault / "Masterclasses"), *extra, capsys=capsys)
+
+    sent = {k: v for k, v in host.upserts[-1].items() if k in DERIVED}
+    assert sent == ({"kind": "masterclass"} if extra else {})
+
+
+def test_a_rename_that_changes_the_date_sends_only_the_date(
+    tmp_path: Path, config_home: Path, host: FakeHost, capsys: pytest.CaptureFixture[str]
+) -> None:
+    vault, note = _vault_with_note(tmp_path)
+    _sync(str(vault / "Masterclasses"), capsys=capsys)
+    note.rename(note.with_name("2026-10-19 Roy Howat.md"))
+
+    _sync(str(vault / "Masterclasses"), capsys=capsys)
+
+    sent = {k: v for k, v in host.upserts[-1].items() if k in DERIVED}
+    assert sent == {"note_date": "2026-10-19"}
+
+
+def test_an_edit_resends_the_derived_values(
+    tmp_path: Path, config_home: Path, host: FakeHost, capsys: pytest.CaptureFixture[str]
+) -> None:
+    vault, note = _vault_with_note(tmp_path)
+    _sync(str(vault / "Masterclasses"), capsys=capsys)
+    note.write_bytes(note.read_bytes() + b"\nMore.\n")
+
+    _sync(str(vault / "Masterclasses"), capsys=capsys)
+
+    assert {k: host.upserts[-1][k] for k in DERIVED} == {
+        "kind": "meeting",
+        "person": "Roy Howat",
+        "note_date": "2026-10-18",
+    }
+
+
 # --- verify --------------------------------------------------------------------------------
 
 

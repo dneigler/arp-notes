@@ -107,6 +107,14 @@ def source_url(workspace: str, path: str) -> str:
     return f"obsidian://open?vault={quote(workspace, safe='')}&file={quote(stem, safe='')}"
 
 
+def _derived_fields(fm: dict[str, Any], body: str, path: str) -> dict[str, str | None]:
+    return {
+        "kind": frontmatter.guess_kind(fm, path),
+        "person": frontmatter.derive_person(fm, body),
+        "note_date": frontmatter.derive_note_date(fm, path),
+    }
+
+
 def build_upsert(
     vault: VaultScope,
     note: LocalNote,
@@ -114,8 +122,14 @@ def build_upsert(
     doc_id: str,
     attachments: list[dict[str, Any]],
     kind: str | None,
+    row: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """The NoteUpsert for one note. `body_md` is the whole file, frontmatter included (A.5)."""
+    """The NoteUpsert for one note. `body_md` is the whole file, frontmatter included (A.5).
+
+    `row` is the host's manifest row for `doc_id`. The host stores any kind, person or note_date
+    it is sent, and the user may have edited them there. So when the host already holds these
+    bytes, a derived value is sent only if a rename changed it. `kind` (--kind) is always sent.
+    """
     text = data.decode("utf-8")
     block, body = split_frontmatter(text)
     fm = frontmatter.parse_frontmatter(block)
@@ -141,12 +155,12 @@ def build_upsert(
             for a in attachments
         ],
     }
-    chosen_kind = kind or frontmatter.guess_kind(fm, note.path)
-    optional = {
-        "kind": chosen_kind,
-        "person": frontmatter.derive_person(fm, body),
-        "note_date": frontmatter.derive_note_date(fm, note.path),
-    }
+    optional = _derived_fields(fm, body, note.path)
+    if row and not row.get("deleted_at") and row["content_hash"] == payload["content_hash"]:
+        before = _derived_fields(fm, body, row["source_path"])
+        optional = {k: v for k, v in optional.items() if v != before[k]}
+    if kind:
+        optional["kind"] = kind
     payload.update({k: v for k, v in optional.items() if v})
     return payload
 
@@ -265,7 +279,7 @@ class Syncer:
         wanted = list(dict.fromkeys(a["sha256"] for a in attachments))
         uploaded = self._upload(vault, attachments, [s for s in wanted if s not in known])
 
-        payload = build_upsert(vault, note, data, doc_id, attachments, opts.kind)
+        payload = build_upsert(vault, note, data, doc_id, attachments, opts.kind, row)
         result, missing = self._upsert(payload)
         if missing:  # A.4 step 3: upload what the host lacks, then re-upsert once
             self.on_host.difference_update(missing)

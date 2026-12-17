@@ -467,6 +467,27 @@ def sync_upsert_states(h: Harness) -> None:
     need(len(sources) == 1 and sources[0]["note_count"] >= 1, "sync_sources lists this workspace")
 
 
+@check("sync.upsert_same_hash_stores_the_fields_it_names")
+def sync_same_hash_fields(h: Harness) -> None:
+    # The content hash covers the Markdown only, so these can change while the hash does not.
+    doc = h.fixture.doc("scratch")
+    note_id, _ = h.upsert(doc, note_date="2026-10-18", person="First Person", place="Room 1")
+    sent = {"kind": "meeting", "person": "Second Person", "note_date": "2026-10-19"}
+    sent["place"] = "Room 2"
+    _, result = h.upsert(doc, **sent)
+    same(result["outcome"], "unchanged", "same-hash upsert with new fields")
+    note = h.get_note(note_id)
+    same({k: note[k] for k in sent}, sent, "fields after a same-hash upsert")
+
+    bare = h.upsert_body(doc)
+    for name in sent:
+        bare.pop(name, None)
+    for label, extra in (("omits", {}), ("nulls", dict.fromkeys(sent))):
+        h.call("POST", "/notes/sync/upsert", shape="UpsertResult", json=bare | extra)
+        note = h.get_note(note_id)
+        same({k: note[k] for k in sent}, sent, f"after a same-hash upsert that {label} them")
+
+
 @check("sync.upsert_keeps_every_byte")
 def sync_upsert_keeps_every_byte(h: Harness) -> None:
     """The server stores source bodies verbatim: the editor spike's 33-construct corpus included."""
